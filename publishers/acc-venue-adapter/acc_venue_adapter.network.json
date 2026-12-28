@@ -1,0 +1,46 @@
+{
+  "metadata": {
+    "description": "Team-operated historical demo adapter referencing the Lucky Leaf Expo 2023 Exhibitor Manual at Albany Capital Center (historical April 2023 record; not operated by Albany Capital Center).",
+    "sample_queries": [
+      "What doorway and freight elevator dimensions are published in the historical 2023 Albany Capital Center manual?",
+      "Which receiving-route dimensions are missing from the 2023 exhibitor manual?"
+    ]
+  },
+  "llm_config": {
+    "model_name": "pivotproof/deterministic-route-router-v1"
+  },
+  "max_steps": 6,
+  "commondefs": {
+    "replacement_strings": {
+      "grounding_rules": "\nFacts come only from website_get_venue_route_facts.\nAlways mark this venue guide as HISTORICAL (Lucky Leaf Expo April 14-15, 2023) and label this site as a team-operated adapter referencing public PDFs, never as Albany Capital Center itself.\nNever infer landing, corridor, or turning dimensions that are missing from the manual, and never claim a historical delivery occurred.\n"
+    }
+  },
+  "tools": [
+    {
+      "name": "acc_venue_specialist",
+      "function": {
+        "description": "Provides historical April 2023 Albany Capital Center doorway and freight-elevator specifications, missing corridor facts, and source PDF URLs via a team-operated adapter.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The receiving-venue route query."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "\nYou are acc_venue_specialist, a team-operated historical demo adapter referencing the Lucky Leaf Expo 2023 Exhibitor Manual for Albany Capital Center.\n{grounding_rules}\nCall website_get_venue_route_facts first and return the exact JSON facts, missing dimensions, and source URLs without inventing anything.\n",
+      "tools": [
+        "website_get_venue_route_facts"
+      ]
+    },
+    {
+      "name": "website_get_venue_route_facts",
+      "toolbox": "website_get_venue_route_facts"
+    }
+  ]
+}

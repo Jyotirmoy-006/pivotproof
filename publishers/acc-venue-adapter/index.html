@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Albany Capital Center Venue Adapter (Historical 2023 — Team-Operated)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="banner">
+      <div class="badge">TEAM-OPERATED HISTORICAL ADAPTER · [::1]:8083</div>
+      <h1>Albany Capital Center Receiving Venue Publisher</h1>
+      <p class="notice" id="adapter-notice">
+        Team-operated historical demo adapter referencing the Lucky Leaf Expo 2023 Exhibitor Manual at Albany Capital Center (historical April 2023 record; not operated by Albany Capital Center or Lucky Leaf Expo).
+      </p>
+    </header>
+
+    <section class="panel">
+      <h2>Published Venue Receiving Record (Read from <code>venue-specs.json</code>)</h2>
+      <div id="venue-facts">Loading historical venue facts…</div>
+    </section>
+
+    <section class="panel" id="assistant">
+      <h2>Ask Albany Capital Center Historical Adapter</h2>
+      <p id="assistant-status" class="status">Connecting browser runtime…</p>
+      <div id="agent-app" class="ns-composed-app">
+        <div data-ns-slot="header"></div>
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./script.js"></script>
+  <script type="module" src="./site.js"></script>
+</body>
+</html>

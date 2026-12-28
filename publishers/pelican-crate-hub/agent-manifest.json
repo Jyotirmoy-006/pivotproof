@@ -1,0 +1,75 @@
+{
+  "brand": "External Freight Crate Hub (Unfamiliar 3rd Publisher)",
+  "networks": [
+    {
+      "name": "pelican_crate_hub",
+      "front_man": "pelican_crate_advisor",
+      "hocon": "./pelican_crate_hub.network.json",
+      "description": "Team-operated external 3rd case publisher on localhost:8084 implementing pivotproof-case-supplier/v1 with fictional synthetic fixtures and official Pelican 0550 specs.",
+      "tags": [
+        "agentified-website",
+        "team-operated-adapter",
+        "external-contract"
+      ],
+      "sample_queries": [
+        "List available freight crates and their dimensions in inches."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8089/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Publishes freight crate catalog via bridge/bridge-actions.js to allowed callers."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "pelican_crate_hub",
+    "front_man": "pelican_crate_advisor",
+    "available": false,
+    "reason": "Static Cognizant Open Agentic Web publisher bundle."
+  },
+  "theme": {
+    "primary": "#0f766e"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "pelican_crate_hub",
+        "front_man": "pelican_crate_advisor",
+        "aliases": [
+          "pelican_crate_hub",
+          "pelican_crate_advisor"
+        ],
+        "url": "pelican_crate_hub"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "list_freight_crates"
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "adapterNotice": "Team-operated demo adapter referencing official public Orbus Exhibit & Display Group freight-case pages (not operated by Orbus).",
+  "publisherNetwork": "orbus_case_adapter",
+  "retrievedDate": "2026-12-27",
+  "cases": [
+    {
+      "id": "ocf",
+      "name": "Orbus OCF Freight Case",
+      "recordType": "published-product-spec",
+      "sourceUrls": [
+        "https://www.orbus.com/ocf-freight-case",
+        "https://www.theexhibitorshandbook.com/ocf-freight-case"
+      ],
+      "publishedDate": "No explicit revision date printed on product page (verified 2026-12-27)",
+      "units": "US inches (in), pounds (lbs)",
+      "exactLabels": {
+        "Interior Size Dimensions": "48\"W x 19.75\"H x 35.5\"D",
+        "Exterior Size Dimensions": "51\"W x 24\"H x 39\"D",
+        "Shipping Dimensions": "Ships in: 1 x BOX (51\"L x 39\"H x 24\"D)",
+        "Approximate Shipping Weight": "55 lbs",
+        "Shipping": "Freight Ship"
+      },
+      "lengthIn": 51,
+      "widthIn": 39,
+      "heightIn": 24,
+      "weightLbs": 55,
+      "notes": "Exterior molded case envelope is 51\"W x 24\"H x 39\"D; shipping box label states 51\"L x 39\"H x 24\"D."
+    },
+    {
+      "id": "ocf2",
+      "name": "Orbus OCF2 Freight Case",
+      "recordType": "published-product-spec",
+      "sourceUrls": [
+        "https://www.orbus.com/ocf2-freight-case",
+        "https://www.theexhibitorshandbook.com/ocf2-freight-case"
+      ],
+      "publishedDate": "No explicit revision date printed on product page (verified 2026-12-27)",
+      "units": "US inches (in), pounds (lbs)",
+      "exactLabels": {
+        "Interior Size Dimensions": "48\"W x 18\"H x 48\"D",
+        "Exterior Size Dimensions": "51\"W x 23\"H x 51\"D",
+        "Shipping Dimensions": "Ships in: 1 x BOX (51\"L x 51\"H x 23\"D)",
+        "Approximate Shipping Weight": "70 lbs",
+        "Shipping": "Freight Ship"
+      },
+      "lengthIn": 51,
+      "widthIn": 51,
+      "heightIn": 23,
+      "weightLbs": 70,
+      "notes": "Square 51\" x 51\" footprint stackable freight case."
+    },
+    {
+      "id": "ocfm",
+      "name": "Orbus OCFM Freight Case",
+      "recordType": "published-product-spec",
+      "sourceUrls": [
+        "https://www.orbus.com/ocfm-freight-case",
+        "https://www.theexhibitorshandbook.com/ocfm-freight-case"
+      ],
+      "publishedDate": "No explicit revision date printed on product page (verified 2026-12-27)",
+      "units": "US inches (in), pounds (lbs)",
+      "exactLabels": {
+        "Interior Size Dimensions": "35.75\"W x 9.75\"H x 47.25\"D",
+        "Exterior Size Dimensions": "38\"W x 15\"H x 49\"D",
+        "Shipping Dimensions": "Ships in: 1 x BOX (49\"L x 38\"H x 15\"D)",
+        "Approximate Shipping Weight": "35 lbs",
+        "Shipping": "Freight Ship"
+      },
+      "lengthIn": 49,
+      "widthIn": 38,
+      "heightIn": 15,
+      "weightLbs": 35,
+      "notes": "Slim flat-panel freight case (49\" x 38\" x 15\")."
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "networks": {
+    "pelican_crate_hub": {}
+  }
+}

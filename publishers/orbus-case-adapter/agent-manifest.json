@@ -1,0 +1,75 @@
+{
+  "brand": "Orbus OCF Case Adapter (Team-Operated)",
+  "networks": [
+    {
+      "name": "orbus_case_adapter",
+      "front_man": "orbus_case_specialist",
+      "hocon": "./orbus_case_adapter.network.json",
+      "description": "Team-operated demo adapter referencing official public Orbus OCF freight-case specifications (not operated by Orbus).",
+      "tags": [
+        "agentified-website",
+        "team-operated-adapter"
+      ],
+      "sample_queries": [
+        "What are the exterior dimensions, weight, and source URL for the Orbus OCF Freight Case?",
+        "Compare the OCF, OCF2, and OCFM exterior envelopes."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8089/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Publishes Orbus OCF case records through bridge/bridge-actions.js to allowed callers."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "orbus_case_adapter",
+    "front_man": "orbus_case_specialist",
+    "available": false,
+    "reason": "Static Cognizant Open Agentic Web adapter bundle."
+  },
+  "theme": {
+    "primary": "#0f4c81"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "orbus_case_adapter",
+        "front_man": "orbus_case_specialist",
+        "aliases": [
+          "orbus_case_adapter",
+          "orbus_case_specialist"
+        ],
+        "url": "orbus_case_adapter"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_case_catalog"
+    ]
+  }
+}

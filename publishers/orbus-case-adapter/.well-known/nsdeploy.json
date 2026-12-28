@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "orbus_case_adapter",
+      "front_man": "orbus_case_specialist",
+      "aliases": [
+        "orbus_case_adapter",
+        "orbus_case_specialist"
+      ],
+      "url": "orbus_case_adapter"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "adapterNotice": "Team-operated historical demo adapter referencing the Lucky Leaf Expo 2023 Exhibitor Manual for Albany Capital Center (historical April 2023 record; not operated by Albany Capital Center or Lucky Leaf Expo).",
+  "publisherNetwork": "acc_venue_adapter",
+  "historical": true,
+  "historicalLabel": "HISTORICAL (April 14–15, 2023 — Lucky Leaf Expo Albany)",
+  "retrievedDate": "2026-12-27",
+  "sources": [
+    {
+      "title": "Lucky Leaf Expo Albany 2023 Exhibitor Manual (Abbreviated Exhibitor Guidelines — Albany Capital Center, pp. 2–3)",
+      "url": "https://luckyleafexpo.com/wp-content/uploads/ALBANY-2023-EXHIBITOR-MANUAL-LUCKY-LEAF-EXPO-1.pdf",
+      "date": "Uploaded 2023-01-13; event April 14–15, 2023 (Move-in April 13–14, 2023)",
+      "historical": true
+    },
+    {
+      "title": "Lucky Leaf Expo Albany 2023 Checklist and Quickguide (V030223, p. 10)",
+      "url": "https://luckyleafexpo.com/wp-content/uploads/Albany-2023-Checklist-and-Quickguide-V030223.pdf",
+      "date": "Uploaded 2023-03-04; version V030223",
+      "historical": true
+    },
+    {
+      "title": "Albany Capital Center 2026 Exhibitor Guidelines (current venue reference, kept distinct from 2023 manual)",
+      "url": "https://www.albanycapitalcenter.com/assets/doc/Exhibitor-Guidelines-2026-f57530ac39.pdf",
+      "date": "2026",
+      "historical": false
+    }
+  ],
+  "venue": {
+    "name": "Albany Capital Center (Historical 2023 Lucky Leaf Expo Record)",
+    "loadingDockAddress": "54 Howard Street, Albany, NY 12207",
+    "shippingAddress": "55 Eagle Street, Albany, NY 12207",
+    "exhibitHallLevel": "2nd Level",
+    "units": "Feet and inches (converted exactly at 1 ft = 12 in)",
+    "exactPublishedDimensions": {
+      "FREIGHT ELEVATOR (cab)": "12' x 21' (144\" x 252\")",
+      "FREIGHT ELEVATOR doorway": "12' x 7' 11\" doorway (144\" wide x 95\" high)",
+      "FREIGHT ELEVATOR capacity": "15,000 lb. capacity",
+      "Service Elevator (Quick Guide p.10)": "10' x 8' with 4' x 7' doorway (120\" x 96\" cab, 48\" x 84\" door)",
+      "2ND LEVEL - EXHIBIT HALL largest doorway": "9' 6\" wide by 7' 8\" high via the service corridor (114\" wide x 92\" high)",
+      "1ST LEVEL meeting room doors": "6' 6\" wide by 8' 9\" high (78\" wide x 105\" high)",
+      "Floor Load Capacity": "150 lbs. per sq. ft."
+    },
+    "doorway": {
+      "label": "2nd Level Exhibit Hall largest doorway (via service corridor)",
+      "widthIn": 114,
+      "heightIn": 92
+    },
+    "freightElevator": {
+      "cabWidthIn": 144,
+      "cabDepthIn": 252,
+      "doorWidthIn": 144,
+      "doorHeightIn": 95,
+      "capacityLbs": 15000
+    },
+    "corridor": {
+      "approachWidthIn": null,
+      "afterWidthIn": null,
+      "ceilingHeightIn": null
+    }
+  },
+  "missingDimensions": [
+    {
+      "key": "approachWidthIn",
+      "label": "Service corridor width (W1)",
+      "reason": "The 2023 manual states 'via the service corridor' but does not publish the corridor width."
+    },
+    {
+      "key": "afterWidthIn",
+      "label": "Post-doorway / turning hall width (W2)",
+      "reason": "No turning-corridor or vestibule clearance width after the service corridor / doorway is published."
+    },
+    {
+      "key": "elevatorLandingDepthIn",
+      "label": "Freight elevator lobby / landing depth",
+      "reason": "Not published in the 2023 manual; must NOT be inferred."
+    }
+  ],
+  "nonClaims": [
+    "Does NOT infer any corridor, landing, or turning dimension not present in the source PDFs.",
+    "Does NOT claim any historical Orbus OCF delivery occurred at Lucky Leaf Expo 2023."
+  ]
+}

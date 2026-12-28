@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "route_planner",
+      "front_man": "route_planner_assistant",
+      "aliases": [
+        "route_planner",
+        "route_planner_assistant"
+      ],
+      "url": "route_planner"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

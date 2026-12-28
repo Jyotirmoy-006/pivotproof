@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "acc_venue_adapter",
+  "front_man": "acc_venue_specialist",
+  "available": false,
+  "reason": "Static Cognizant Open Agentic Web historical adapter bundle."
+}

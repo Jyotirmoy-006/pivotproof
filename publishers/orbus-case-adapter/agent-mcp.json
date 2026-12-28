@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "orbus_case_adapter",
+  "front_man": "orbus_case_specialist",
+  "available": false,
+  "reason": "Static Cognizant Open Agentic Web adapter bundle."
+}

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "networks": {
+    "orbus_case_adapter": {}
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "pelican_crate_hub",
+  "front_man": "pelican_crate_advisor",
+  "available": false,
+  "reason": "Static Cognizant Open Agentic Web publisher bundle."
+}

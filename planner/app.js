@@ -1,0 +1,1052 @@
+import { evaluateRoute, formatBoundInches, formatInches, OUTCOME } from "./geometry.js";
+import {
+  applyHomography,
+  computeHomography,
+  computeVerifiedRulerThreshold,
+  generateMarkerSvg,
+  MARKER_SPEC,
+  modeledInToScaleRuler,
+  renderSyntheticTestFrame,
+  scaleMeasurementToModeledIn,
+} from "./ar-tracker.js";
+import { DEPLOYMENT_CONFIG } from "./deployment-config.js";
+import { RoutePlannerApp } from "./state.js";
+import { AssistantMount } from "./site.js";
+import { renderBlueprintSvg, Tabletop3DViewer } from "./viewer.js";
+
+class PlannerUI {
+  constructor() {
+    this.viewMode = "2d"; // "2d" | "3d" | "ar"
+    this.replayProgress = 0;
+    this.isPlaying = false;
+    this.speed = 1;
+    this.rafId = null;
+    this.lastFrameTime = 0;
+    this.viewer3D = null;
+    this.arStream = null;
+    this.latestBundle = null;
+    this.scaleRatio = 12;
+    this.lastVerifiedRuler = null;
+    this.comparisonReadings = { ar: null, ruler: null };
+  }
+
+  init() {
+    this.bindControls();
+    const extInp = document.getElementById("external-supplier-url");
+    if (extInp) extInp.placeholder = DEPLOYMENT_CONFIG.externalSupplierNetworkUrl;
+    const markerSlot = document.getElementById("marker-preview-slot");
+    if (markerSlot) markerSlot.innerHTML = generateMarkerSvg(112);
+    const canvas = document.getElementById("tabletop-canvas");
+    if (canvas) {
+      this.viewer3D = new Tabletop3DViewer(canvas);
+      this.bind3DDrag(canvas);
+    }
+
+    RoutePlannerApp.subscribe((bundle) => {
+      this.latestBundle = bundle;
+      this.render(bundle);
+    });
+
+    this.latestBundle = RoutePlannerApp.getEvaluationBundle();
+    this.render(this.latestBundle);
+  }
+
+  async triggerPeerVerification(customPrompt = null) {
+    const btn = document.getElementById("btn-verify-peers");
+    if (!AssistantMount.engine) {
+      alert("Cognizant browser runtime is still booting.");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    const promptText =
+      customPrompt ||
+      (RoutePlannerApp.state.supplierPeer.mode === "external-link"
+        ? "Fetch case catalog from the connected external supplier and historical Albany Capital Center route facts, then evaluate the route."
+        : "Fetch Orbus case dimensions and historical Albany Capital Center route facts, then evaluate the route.");
+    try {
+      const input = document.querySelector("#ns-input");
+      const send = document.querySelector("#ns-send");
+      if (input && send) {
+        input.value = promptText;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        send.click();
+      } else {
+        await AssistantMount.engine.run(promptText);
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  bindControls() {
+    // Scenario mode buttons
+    document.getElementById("btn-mode-real")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.comparisonReadings = { ar: null, ruler: null };
+      RoutePlannerApp.page.setScenarioMode("real-records");
+    });
+    document.getElementById("btn-mode-tabletop")?.addEventListener("click", () => {
+      this.stopReplay();
+      RoutePlannerApp.page.setScenarioMode("tabletop");
+    });
+
+    // Quick verify peers button via Cognizant protocol
+    document.getElementById("btn-verify-peers")?.addEventListener("click", async () => {
+      await this.triggerPeerVerification();
+    });
+
+    // External unfamiliar Case Supplier connector (Contract pivotproof-case-supplier/v1)
+    document.getElementById("btn-fill-pelican")?.addEventListener("click", () => {
+      const inp = document.getElementById("external-supplier-url");
+      if (inp) inp.value = DEPLOYMENT_CONFIG.externalSupplierNetworkUrl;
+    });
+
+    document.getElementById("btn-use-orbus")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      this.comparisonReadings = { ar: null, ruler: null };
+      const inp = document.getElementById("external-supplier-url");
+      if (inp) inp.value = "";
+      AssistantMount.bindExternalSupplierLink(null);
+      RoutePlannerApp.page.useDefaultOrbusSupplier();
+    });
+
+    document.getElementById("btn-connect-supplier")?.addEventListener("click", async () => {
+      const inp = document.getElementById("external-supplier-url");
+      const rawUrl = inp?.value?.trim();
+      const res = RoutePlannerApp.page.connectExternalSupplier(rawUrl);
+      if (!res.ok) {
+        const stEl = document.getElementById("supplier-connect-status");
+        if (stEl) stEl.textContent = `Error: ${res.reason}`;
+        return;
+      }
+      this.stopReplay();
+      this.replayProgress = 0;
+      AssistantMount.bindExternalSupplierLink(res.supplierPeer.url);
+      await this.triggerPeerVerification(
+        "Fetch case catalog from the connected external supplier and historical Albany Capital Center route facts, then evaluate the route."
+      );
+    });
+
+    // Judge presets
+    document.getElementById("preset-select")?.addEventListener("change", (e) => {
+      if (!e.target.value) return;
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.loadPreset(e.target.value);
+    });
+
+    // Case selector & orientation
+    document.getElementById("case-select")?.addEventListener("change", (e) => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.selectCase(e.target.value);
+    });
+    document.getElementById("orientation-select")?.addEventListener("change", (e) => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.setOrientation(e.target.value);
+    });
+
+    // Tolerance inputs
+    document.getElementById("tol-side")?.addEventListener("change", (e) => {
+      RoutePlannerApp.page.setTolerances({ sideClearanceIn: Number(e.target.value) });
+    });
+    document.getElementById("tol-top")?.addEventListener("change", (e) => {
+      RoutePlannerApp.page.setTolerances({ topClearanceIn: Number(e.target.value) });
+    });
+
+    // Measurement inputs — update ONLY the field edited, preserving other unknowns!
+    const bindMeasureField = (inputId, clearBtnId, fieldKey) => {
+      const inp = document.getElementById(inputId);
+      const clr = document.getElementById(clearBtnId);
+      inp?.addEventListener("change", () => {
+        this.stopReplay();
+        this.replayProgress = 0;
+        const val = inp.value.trim() === "" ? null : Number(inp.value);
+        RoutePlannerApp.page.updateMeasurement({
+          [fieldKey]: val,
+          sourceKind: "coordinator-manual-in",
+          sourceLabel: "Manual modeled-inch entry (physical uncertainty unspecified)",
+          uncertaintyIn: null,
+        });
+      });
+      clr?.addEventListener("click", () => {
+        this.stopReplay();
+        this.replayProgress = 0;
+        RoutePlannerApp.page.updateMeasurement({ [fieldKey]: null });
+      });
+    };
+    bindMeasureField("inp-w1", "clr-w1", "approachWidthIn");
+    bindMeasureField("inp-w2", "clr-w2", "afterWidthIn");
+    bindMeasureField("inp-door-w", "clr-door-w", "doorWidthIn");
+    bindMeasureField("inp-door-h", "clr-door-h", "doorHeightIn");
+
+    // Quick "Apply Controlling Measurement" action inside "Show me what to measure" card
+    document.getElementById("btn-apply-guided")?.addEventListener("click", () => {
+      const inp = document.getElementById("guided-input");
+      const val = inp?.value;
+      const field = this.latestBundle?.evaluation?.measurementGuidance?.primaryField;
+      if (!field || val === undefined || val === "") return;
+      this.stopReplay();
+      this.replayProgress = 0;
+      if (inp) inp.value = "";
+      RoutePlannerApp.page.updateMeasurement({
+        [field]: Number(val),
+        sourceKind: "coordinator-manual-in",
+        sourceLabel: "Manual modeled-inch entry (physical uncertainty unspecified)",
+        uncertaintyIn: null,
+      });
+    });
+
+    // Explicit tabletop scale-model & ruler measurement controls
+    const updateRulerPreview = () => this.updateScaleEquivalenceNote();
+    document.getElementById("scale-ratio-select")?.addEventListener("change", (e) => {
+      this.scaleRatio = Number(e.target.value) || 12;
+      updateRulerPreview();
+    });
+    document.getElementById("ruler-unit")?.addEventListener("change", updateRulerPreview);
+    document.getElementById("ruler-input")?.addEventListener("input", updateRulerPreview);
+    document.getElementById("btn-apply-ruler")?.addEventListener("click", () => {
+      const rInp = document.getElementById("ruler-input");
+      const unit = document.getElementById("ruler-unit")?.value || "in";
+      const targetField =
+        this.latestBundle?.evaluation?.measurementGuidance?.primaryField ||
+        this.latestBundle?.evaluation?.requiredSpanOverlay?.primaryField ||
+        "afterWidthIn";
+      if (!rInp || rInp.value === "") return;
+      const modeledIn = scaleMeasurementToModeledIn({
+        rulerValue: Number(rInp.value),
+        rulerUnit: unit,
+        scaleRatio: this.scaleRatio,
+      });
+      if (modeledIn == null) return;
+      const modeledPerUnit = unit === "cm" ? this.scaleRatio / 2.54 : this.scaleRatio;
+      const uncIn = Math.ceil(0.005 * modeledPerUnit * 1000) / 1000;
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.updateMeasurement({
+        [targetField]: Math.round(modeledIn * 100) / 100,
+        sourceKind: "tabletop-ruler",
+        sourceLabel: `Physical Scale Ruler (${Number(rInp.value).toFixed(2)} ${unit} @ 1:${this.scaleRatio})`,
+        uncertaintyIn: uncIn,
+        rawInputLabel: `${rInp.value} ${unit} @ 1:${this.scaleRatio}`,
+      });
+    });
+
+    document.getElementById("btn-download-marker")?.addEventListener("click", () => {
+      const svg = generateMarkerSvg(360);
+      const blob = new Blob([svg], { type: "image/svg+xml" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "pivotproof-t03-marker.svg";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    // View mode tabs (2D / 3D / AR)
+    for (const [id, mode] of [
+      ["tab-2d", "2d"],
+      ["tab-3d", "3d"],
+      ["tab-ar", "ar"],
+    ]) {
+      document.getElementById(id)?.addEventListener("click", () => this.setViewMode(mode));
+    }
+
+    // Camera-optional example fixed-wall workflow (works without DevTools or webcam)
+    document.getElementById("btn-open-example-ar")?.addEventListener("click", () => {
+      this.loadExampleFixedWallFrame();
+    });
+    document.getElementById("btn-load-example-frame")?.addEventListener("click", () => {
+      this.loadExampleFixedWallFrame();
+    });
+    document.getElementById("btn-example-ar-pick")?.addEventListener("click", () => {
+      this.applyExampleArPick();
+    });
+    document.getElementById("btn-example-ruler-refined")?.addEventListener("click", () => {
+      this.applyExampleRefinedRuler();
+    });
+
+    // AR camera start/stop
+    document.getElementById("btn-start-ar")?.addEventListener("click", () => this.startArCamera());
+    document.getElementById("btn-stop-ar")?.addEventListener("click", () => this.stopArCamera());
+
+    // Replay controls
+    document.getElementById("btn-play")?.addEventListener("click", () => this.toggleReplay());
+    document.getElementById("btn-reset-replay")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      this.renderDiagramOnly();
+    });
+    document.getElementById("replay-scrubber")?.addEventListener("input", (e) => {
+      this.stopReplay();
+      this.replayProgress = Number(e.target.value) / 100;
+      this.renderDiagramOnly();
+    });
+    document.getElementById("replay-speed")?.addEventListener("change", (e) => {
+      this.speed = Number(e.target.value) || 1;
+    });
+  }
+
+  bind3DDrag(canvas) {
+    let dragging = false;
+    let moved = false;
+    let downX = 0;
+    let downY = 0;
+    let lx = 0;
+    let ly = 0;
+    canvas.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      moved = false;
+      downX = e.clientX;
+      downY = e.clientY;
+      lx = e.clientX;
+      ly = e.clientY;
+    });
+    window.addEventListener("pointerup", () => {
+      dragging = false;
+    });
+    canvas.addEventListener("click", (e) => {
+      if (moved || this.viewMode !== "ar" || !this.viewer3D) return;
+      if (this.viewer3D.trackingStatus !== "LOCKED") return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const cx = ((e.clientX - rect.left) * canvas.width) / rect.width;
+      const cy = ((e.clientY - rect.top) * canvas.height) / rect.height;
+      const pick = this.viewer3D.markWallAtCanvasPoint(cx, cy);
+      if (pick.ok) {
+        this.stopReplay();
+        this.replayProgress = 0;
+        RoutePlannerApp.page.updateMeasurement({
+          afterWidthIn: pick.modeledSpanIn,
+          sourceKind: "ar-tabletop-pick",
+          sourceLabel: `AR Tabletop Mark (z=0 H^-1 at x=${pick.modeledSpanIn.toFixed(2)}")`,
+          uncertaintyIn: pick.uncertaintyIn,
+        });
+      }
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!dragging || !this.viewer3D) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) moved = true;
+      if (this.viewMode === "ar") return;
+      this.viewer3D.yaw += (e.clientX - lx) * 0.01;
+      this.viewer3D.pitch = Math.max(0.15, Math.min(1.45, this.viewer3D.pitch + (e.clientY - ly) * 0.01));
+      lx = e.clientX;
+      ly = e.clientY;
+      this.renderDiagramOnly();
+    });
+  }
+
+  async setViewMode(mode) {
+    this.viewMode = mode;
+    for (const [id, m] of [
+      ["tab-2d", "2d"],
+      ["tab-3d", "3d"],
+      ["tab-ar", "ar"],
+    ]) {
+      document.getElementById(id)?.classList.toggle("active", m === mode);
+    }
+    const svg = document.getElementById("blueprint-svg");
+    const canvasWrap = document.getElementById("tabletop-3d-wrap");
+    const arBar = document.getElementById("ar-toolbar");
+    // Keep the labeled 2D diagram visible in BOTH "2d" and "ar" modes!
+    if (svg) svg.toggleAttribute("hidden", mode === "3d");
+    if (canvasWrap) canvasWrap.toggleAttribute("hidden", mode === "2d");
+    if (arBar) arBar.toggleAttribute("hidden", mode !== "ar");
+    if (this.viewer3D) {
+      this.viewer3D.arActive = mode === "ar";
+    }
+    if (mode !== "ar") {
+      this.stopArCamera();
+    }
+    this.renderDiagramOnly();
+  }
+
+  updateScaleEquivalenceNote() {
+    const noteEl = document.getElementById("scale-equivalence-note");
+    if (!noteEl) return;
+    const unit = document.getElementById("ruler-unit")?.value || "in";
+    const rVal = document.getElementById("ruler-input")?.value;
+    const parts = [];
+    const markerEdgePhysical = modeledInToScaleRuler({
+      modeledIn: 36,
+      rulerUnit: unit,
+      scaleRatio: this.scaleRatio,
+    });
+    if (markerEdgePhysical != null) {
+      parts.push(`1:${this.scaleRatio} marker edge = ${markerEdgePhysical.toFixed(2)} ${unit}`);
+    }
+    const reqOv = this.latestBundle?.evaluation?.requiredSpanOverlay;
+    const thresh =
+      this.latestBundle?.evaluation?.measurementGuidance?.thresholdIn ??
+      reqOv?.thresholdIn ??
+      null;
+    const targetField =
+      this.latestBundle?.evaluation?.measurementGuidance?.primaryField ||
+      reqOv?.primaryField ||
+      "afterWidthIn";
+
+    this.lastVerifiedRuler = null;
+    if (thresh != null && this.latestBundle?.activeCase) {
+      const bundle = this.latestBundle;
+      const vr = computeVerifiedRulerThreshold({
+        modeledSufficientIn: thresh,
+        rulerUnit: unit,
+        scaleRatio: this.scaleRatio,
+        evaluateAtModeled: (candModeled) => {
+          const ev = evaluateRoute({
+            caseSpec: bundle.activeCase,
+            orientation: bundle.orientation,
+            doorway: bundle.doorway,
+            corridor: { ...bundle.corridor, [targetField]: candModeled },
+            tolerances: bundle.tolerances,
+            peerStatus: {
+              supplierConsented: bundle.peerStatus.supplierConsented,
+              venueConsented: bundle.peerStatus.venueConsented,
+            },
+          });
+          return ev.turnResult.outcome;
+        },
+      });
+      this.lastVerifiedRuler = vr;
+      if (vr) {
+        parts.push(
+          `Need >= ${vr.rulerValue.toFixed(2)} ${unit} (= ${formatInches(vr.modeledApplied)} modeled, verified; ±${vr.instrumentUncertaintyModeledIn.toFixed(2)}" instrument tolerance)`
+        );
+      }
+    }
+    if (rVal !== undefined && rVal !== "" && Number(rVal) > 0) {
+      const mod = scaleMeasurementToModeledIn({
+        rulerValue: Number(rVal),
+        rulerUnit: unit,
+        scaleRatio: this.scaleRatio,
+      });
+      if (mod != null) {
+        const roundedMod = Math.round(mod * 100) / 100;
+        parts.push(`Entered ${rVal} ${unit} = ${formatInches(roundedMod)} modeled`);
+      }
+    }
+    noteEl.textContent = parts.join(" · ");
+
+    // Also update Observation Comparison Box (Required clearance vs Observed opposing wall)
+    this.renderObservationComparison();
+  }
+
+  renderObservationComparison() {
+    const bundle = this.latestBundle;
+    if (!bundle) return;
+    const reqTextEl = document.getElementById("obs-req-text");
+    const wallTextEl = document.getElementById("obs-wall-text");
+    const pillEl = document.getElementById("observation-source-pill");
+    const cautionEl = document.getElementById("obs-uncertainty-caution");
+
+    const reqOv = bundle.evaluation?.requiredSpanOverlay;
+    const g = bundle.evaluation?.measurementGuidance;
+    const reqSuff = g?.thresholdIn ?? reqOv?.thresholdIn ?? null;
+    const reqNec = g?.necessaryMinIn ?? reqOv?.necessaryMinIn ?? null;
+
+    if (reqTextEl) {
+      if (reqSuff != null) {
+        const vrPart = this.lastVerifiedRuler
+          ? ` / >= ${this.lastVerifiedRuler.rulerValue.toFixed(2)} ${this.lastVerifiedRuler.rulerUnit} at 1:${this.lastVerifiedRuler.scaleRatio} (verified ${formatInches(this.lastVerifiedRuler.modeledApplied)})`
+          : "";
+        reqTextEl.textContent = `W2 >= ${formatInches(reqSuff)}${vrPart} (solver threshold — NOT an observed wall)`;
+      } else if (reqNec != null) {
+        reqTextEl.textContent = `Analytical min >= ${formatInches(reqNec)} (no planner-verified sufficient W2 found)`;
+      } else {
+        reqTextEl.textContent = "Unresolved (insufficient corridor/doorway/case facts)";
+      }
+    }
+
+    const w2 = bundle.corridor?.afterWidthIn;
+    const meta = bundle.observationMeta?.afterWidthIn;
+    if (w2 == null) {
+      if (pillEl) {
+        pillEl.textContent = "NOT OBSERVED";
+        pillEl.className = "outcome-pill unresolved";
+      }
+      if (wallTextEl) {
+        wallTextEl.textContent =
+          "Not observed (Unknown — mark the opposing tabletop wall in AR view or enter a ruler span)";
+      }
+      if (cautionEl) cautionEl.hidden = true;
+    } else {
+      const unc = meta?.uncertaintyIn || 0;
+      const srcLabel = meta?.sourceLabel || bundle.provenance?.afterWidthIn || "Manual modeled input";
+      if (pillEl) {
+        const srcTag =
+          meta?.sourceKind === "ar-tabletop-pick"
+            ? "OBSERVED (AR MARK)"
+            : meta?.sourceKind === "tabletop-ruler"
+            ? "OBSERVED (RULER)"
+            : "OBSERVED (INPUT)";
+        pillEl.textContent = srcTag;
+        pillEl.className = `outcome-pill ${bundle.evaluation?.turnResult?.outcome === "OBSTRUCTION_PROVED" ? "blocked" : "pass"}`;
+      }
+      if (wallTextEl) {
+        const decUnc = bundle.decision?.uncertaintyLabel || "";
+        const intervalTxt = bundle.decision?.interval
+          ? ` [interval ${formatBoundInches(bundle.decision.interval.w2Lo, "down")} .. ${formatBoundInches(bundle.decision.interval.w2Hi, "up")}]`
+          : "";
+        wallTextEl.textContent = `${formatBoundInches(w2, "exact")}${unc ? ` (±${Number(unc.toFixed(4))}")` : ""}${intervalTxt} — ${srcLabel}. ${decUnc}`;
+      }
+      if (cautionEl) {
+        const closeToSuff = reqSuff != null && Math.abs(w2 - reqSuff) <= Math.max(unc, 0.02);
+        const closeToNec = reqNec != null && Math.abs(w2 - reqNec) <= Math.max(unc, 0.02);
+        if (unc > 0 && (closeToSuff || closeToNec)) {
+          cautionEl.textContent = `Boundary Uncertainty Caution: observed ${formatInches(w2)} ± ${unc.toFixed(2)}" overlaps the ${formatInches(reqSuff ?? reqNec)} threshold — measurement/click error could change the verdict.`;
+          cautionEl.hidden = false;
+        } else {
+          cautionEl.hidden = true;
+        }
+      }
+    }
+
+    const cmpEl = document.getElementById("example-wall-comparison");
+    if (cmpEl) {
+      if (meta?.sourceKind === "ar-tabletop-pick" && bundle.decision?.interval) {
+        this.comparisonReadings.ar = {
+          mid: w2,
+          lo: bundle.decision.interval.w2Lo,
+          hi: bundle.decision.interval.w2Hi,
+          headline: bundle.decision.headline,
+        };
+      } else if (meta?.sourceKind === "tabletop-ruler" && bundle.decision?.interval) {
+        this.comparisonReadings.ruler = {
+          mid: w2,
+          lo: bundle.decision.interval.w2Lo,
+          hi: bundle.decision.interval.w2Hi,
+          headline: bundle.decision.headline,
+        };
+      }
+      if (this.comparisonReadings.ar && this.comparisonReadings.ruler) {
+        const a = this.comparisonReadings.ar;
+        const r = this.comparisonReadings.ruler;
+        const contained = r.lo >= a.lo && r.hi <= a.hi;
+        cmpEl.textContent =
+          `Fixed-wall comparison (same 47.04" synthetic wall): Reading 1 AR Pick = ${a.mid.toFixed(2)}" [${formatBoundInches(a.lo, "down")} .. ${formatBoundInches(a.hi, "up")}] -> "${a.headline}"; ` +
+          `Reading 2 Ruler = ${r.mid.toFixed(2)}" [${formatBoundInches(r.lo, "down")} .. ${formatBoundInches(r.hi, "up")}] -> "${r.headline}" ` +
+          `(${contained ? "Reading 2 interval is contained within Reading 1 interval" : "Compare both intervals"}).`;
+        cmpEl.hidden = false;
+      } else {
+        cmpEl.hidden = true;
+      }
+    }
+
+    const exReadoutEl = document.getElementById("example-reading-readout");
+    if (exReadoutEl) {
+      if (w2 != null && (meta?.sourceKind === "ar-tabletop-pick" || meta?.sourceKind === "tabletop-ruler")) {
+        const uncTxt = meta?.uncertaintyIn ? ` ±${Number(meta.uncertaintyIn.toFixed(4))}"` : "";
+        const intTxt = bundle.decision?.interval
+          ? ` [interval ${formatBoundInches(bundle.decision.interval.w2Lo, "down")} .. ${formatBoundInches(bundle.decision.interval.w2Hi, "up")}]`
+          : "";
+        const rawNote = meta?.rawInputLabel ? ` (input: ${meta.rawInputLabel})` : "";
+        exReadoutEl.textContent = `Actual reading (${meta.sourceLabel || meta.sourceKind}): ${formatBoundInches(w2, "exact")}${uncTxt}${intTxt}${rawNote} -> Decision: ${bundle.decision?.headline || "n/a"}`;
+        exReadoutEl.hidden = false;
+      } else {
+        exReadoutEl.hidden = true;
+        exReadoutEl.textContent = "";
+      }
+    }
+  }
+
+  loadExampleFixedWallFrame() {
+    if (!this.viewer3D) return null;
+    if (RoutePlannerApp.state.scenarioMode !== "tabletop") {
+      RoutePlannerApp.page.loadPreset("tabletop-one-unknown");
+    }
+    this.stopArCamera();
+    const W = 780;
+    const H = 410;
+    const pinhole = (yaw, pitch, f, z0, cx, cy, sx = 0, sy = 0) => {
+      const cyw = Math.cos(yaw);
+      const syw = Math.sin(yaw);
+      const cp = Math.cos(pitch);
+      const sp = Math.sin(pitch);
+      return MARKER_SPEC.tabletopCornersIn.map(([X, Y]) => {
+        const rx = X * cyw - Y * syw;
+        const ry = X * syw + Y * cyw;
+        const cz = ry * sp + z0;
+        return [cx + f * ((rx + sx) / cz), cy - f * ((ry * cp + sy) / cz)];
+      });
+    };
+    const corners = pinhole(0.38, 0.72, 720, 150, 390, 215, -5, 0);
+    const H_tt = computeHomography(MARKER_SPEC.tabletopCornersIn, corners);
+    const wallX = 47.04;
+    const rgba = renderSyntheticTestFrame({
+      width: W,
+      height: H,
+      tabletopToPx: H_tt,
+      includeMarker: true,
+    });
+    const offscreen = document.createElement("canvas");
+    offscreen.width = W;
+    offscreen.height = H;
+    const sctx = offscreen.getContext("2d");
+    sctx.putImageData(new ImageData(rgba, W, H), 0, 0);
+    const wallQuad = [
+      [wallX, -95],
+      [wallX + 6, -95],
+      [wallX + 6, 48],
+      [wallX, 48],
+    ].map(([x, y]) => applyHomography(H_tt, x, y));
+    if (wallQuad.every(Boolean)) {
+      sctx.fillStyle = "#475569";
+      sctx.beginPath();
+      sctx.moveTo(wallQuad[0][0], wallQuad[0][1]);
+      for (let i = 1; i < 4; i++) sctx.lineTo(wallQuad[i][0], wallQuad[i][1]);
+      sctx.closePath();
+      sctx.fill();
+    }
+    this.exampleFixedH_tt = H_tt;
+    this.viewer3D.setSyntheticFrame(
+      offscreen,
+      "EXAMPLE SYNTHETIC FRAME (Fixed 47.04\" synthetic test wall — no webcam used)"
+    );
+    this.setViewMode("ar");
+    const status = document.getElementById("ar-status");
+    if (status) {
+      status.textContent =
+        "Loaded labeled synthetic example frame (47.04\" fixed test wall, marker locked — no camera needed). Click the fixed wall or use Sample 1 / Sample 2.";
+    }
+    return { width: W, height: H, H_tt, wallX };
+  }
+
+  applyExampleArPick() {
+    if (!this.viewer3D) return;
+    if (!this.viewer3D.syntheticSourceCanvas || this.viewMode !== "ar") {
+      this.loadExampleFixedWallFrame();
+    }
+    const H_tt = this.exampleFixedH_tt || this.viewer3D.lastRegistration?.tabletopToPx;
+    if (!H_tt) return;
+    const targetPt = applyHomography(H_tt, 47.04, -22);
+    if (!targetPt) return;
+    const pick = this.viewer3D.markWallAtCanvasPoint(targetPt[0], targetPt[1]);
+    if (pick.ok) {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.updateMeasurement({
+        afterWidthIn: pick.modeledSpanIn,
+        sourceKind: "ar-tabletop-pick",
+        sourceLabel: `Example Synthetic Frame AR Mark (z=0 H^-1 on 47.04" fixture, not live camera)`,
+        uncertaintyIn: pick.uncertaintyIn,
+      });
+    }
+  }
+
+  applyExampleRefinedRuler() {
+    if (RoutePlannerApp.state.scenarioMode !== "tabletop") {
+      RoutePlannerApp.page.loadPreset("tabletop-one-unknown");
+    }
+    const scaleSel = document.getElementById("scale-ratio-select");
+    const unitSel = document.getElementById("ruler-unit");
+    const rulerInp = document.getElementById("ruler-input");
+    if (scaleSel) {
+      scaleSel.value = "12";
+      this.scaleRatio = 12;
+    }
+    if (unitSel) unitSel.value = "in";
+    if (rulerInp) rulerInp.value = "3.92";
+    const modeledIn = scaleMeasurementToModeledIn({
+      rulerValue: 3.92,
+      rulerUnit: "in",
+      scaleRatio: 12,
+    });
+    const uncIn = Math.ceil(0.005 * 12 * 1000) / 1000;
+    this.stopReplay();
+    this.replayProgress = 0;
+    RoutePlannerApp.page.updateMeasurement({
+      afterWidthIn: Math.round(modeledIn * 100) / 100,
+      sourceKind: "tabletop-ruler",
+      sourceLabel: `Example Refined Ruler Reading (3.92 in @ 1:12 on fixed 47.04" synthetic wall)`,
+      uncertaintyIn: uncIn,
+      rawInputLabel: "3.92 in @ 1:12",
+    });
+  }
+
+  async startArCamera() {
+    const status = document.getElementById("ar-status");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      if (status) {
+        status.textContent =
+          "Camera API unavailable in this browser context. Desktop 3D tabletop preview remains active; physical marker tracking not observed.";
+      }
+      return;
+    }
+    try {
+      this.arStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      const vid = document.getElementById("ar-video");
+      vid.srcObject = this.arStream;
+      await vid.play();
+      this.viewer3D.videoEl = vid;
+      this.viewer3D.arActive = true;
+      if (status) {
+        status.textContent =
+          "Camera stream active. Point at a dark-bordered square marker on a flat table to anchor the 3D route overlay.";
+      }
+      this.startArLoop();
+    } catch (err) {
+      if (status) {
+        status.textContent = `Camera unavailable (${err.message}). Using desktop 3D tabletop fallback; physical marker tracking not observed.`;
+      }
+    }
+  }
+
+  stopArCamera() {
+    if (this.arStream) {
+      for (const t of this.arStream.getTracks()) t.stop();
+      this.arStream = null;
+    }
+    if (this.viewer3D) {
+      this.viewer3D.arActive = false;
+      this.viewer3D.videoEl = null;
+      this.viewer3D.clearSyntheticFrame();
+    }
+    this.renderDiagramOnly();
+  }
+
+  startArLoop() {
+    const tick = () => {
+      if (this.viewMode !== "ar" || !this.arStream) return;
+      this.renderDiagramOnly();
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  toggleReplay() {
+    if (this.isPlaying) {
+      this.stopReplay();
+      return;
+    }
+    if (!this.latestBundle?.evaluation?.path?.found) return;
+    if (this.replayProgress >= 0.999) this.replayProgress = 0;
+    this.isPlaying = true;
+    this.lastFrameTime = performance.now();
+    const btn = document.getElementById("btn-play");
+    if (btn) btn.textContent = "Pause Replay";
+    const step = (now) => {
+      if (!this.isPlaying) return;
+      const dt = (now - this.lastFrameTime) / 1000;
+      this.lastFrameTime = now;
+      this.replayProgress = Math.min(1, this.replayProgress + dt * 0.22 * this.speed);
+      this.renderDiagramOnly();
+      if (this.replayProgress >= 1) {
+        this.stopReplay();
+      } else {
+        this.rafId = requestAnimationFrame(step);
+      }
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+
+  stopReplay() {
+    this.isPlaying = false;
+    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+    const btn = document.getElementById("btn-play");
+    if (btn) btn.textContent = "Play Replay";
+  }
+
+  renderDiagramOnly() {
+    if (!this.latestBundle) return;
+    const svg = document.getElementById("blueprint-svg");
+    const scrubber = document.getElementById("replay-scrubber");
+    if (scrubber) scrubber.value = String(Math.round(this.replayProgress * 100));
+
+    let readout = "Static view";
+    if (svg && (this.viewMode === "2d" || this.viewMode === "ar")) {
+      const res = renderBlueprintSvg(svg, this.latestBundle, this.replayProgress);
+      if (res?.activePose) {
+        const deg = ((res.activePose.theta * 180) / Math.PI).toFixed(1);
+        const clr = res.liveClearance ? `${res.liveClearance.clearanceIn.toFixed(2)}"` : "n/a";
+        readout = `Pose: x=${res.activePose.x.toFixed(1)}", y=${res.activePose.y.toFixed(1)}", θ=${deg}° | Min wall clearance: ${clr}`;
+      }
+    }
+    if (this.viewer3D && (this.viewMode === "3d" || this.viewMode === "ar")) {
+      this.viewer3D.render(this.latestBundle, this.replayProgress);
+      const pill = document.getElementById("ar-tracking-pill");
+      if (pill && this.viewMode === "ar") {
+        const st = this.viewer3D.trackingStatus;
+        pill.textContent =
+          st === "LOCKED"
+            ? "LOCKED (z=0 plane)"
+            : st === "AMBIGUOUS"
+            ? "AMBIGUOUS (overlay hidden)"
+            : "LOST (overlay hidden)";
+        pill.className = `outcome-pill ${st === "LOCKED" ? "pass" : st === "AMBIGUOUS" ? "blocked" : "unresolved"}`;
+      }
+    }
+    const poseEl = document.getElementById("pose-readout");
+    if (poseEl) poseEl.textContent = readout;
+  }
+
+  render(bundle) {
+    // Mode pills
+    document.getElementById("btn-mode-real")?.classList.toggle("active", bundle.scenarioMode === "real-records");
+    document.getElementById("btn-mode-tabletop")?.classList.toggle("active", bundle.scenarioMode === "tabletop");
+
+    const modeBanner = document.getElementById("scenario-banner");
+    if (modeBanner) {
+      modeBanner.className = `scenario-banner ${bundle.scenarioMode === "real-records" ? "real" : "tabletop"}`;
+      modeBanner.textContent =
+        bundle.scenarioMode === "real-records"
+          ? "MODE: REAL PUBLISHED RECORDS — Orbus OCF specs + Historical Albany Capital Center / Lucky Leaf Expo 2023 manual. Unmeasured corridor widths remain Unknown."
+          : "MODE: TABLETOP SCENARIO (TEST GEOMETRY) — Clearly distinct from published venue manuals. Enter or clear individual measurements while preserving other unknowns.";
+    }
+
+    // Populate case dropdown (keeping options fresh after peer fetches)
+    const caseSel = document.getElementById("case-select");
+    if (caseSel) {
+      const currentVal = bundle.activeCaseId;
+      if (!bundle.cases.length) {
+        caseSel.innerHTML = '<option value="">— No consented supplier cases loaded (UNRESOLVED) —</option>';
+      } else {
+        caseSel.innerHTML = bundle.cases
+          .map((c) => {
+            const dims = `${c.lengthIn ?? "?"}"×${c.widthIn ?? "?"}"×${c.heightIn ?? "?"}"`;
+            return `<option value="${c.id}" ${c.id === currentVal ? "selected" : ""}>${c.name} (${dims})</option>`;
+          })
+          .join("");
+      }
+    }
+
+    const supStatusEl = document.getElementById("supplier-connect-status");
+    if (supStatusEl) {
+      supStatusEl.textContent =
+        bundle.supplierPeer.mode === "external-link"
+          ? `Active supplier peer (external contract): ${bundle.supplierPeer.url} — ${bundle.peerStatus.supplierMode}`
+          : `Active supplier peer: Default Orbus OCF Adapter (${bundle.supplierPeer.url})`;
+    }
+
+    const infBanner = document.getElementById("inference-mode-banner");
+    if (infBanner) {
+      infBanner.className = `scenario-banner ${bundle.inferenceMode.kind === "real-model-byok" ? "tabletop" : "real"}`;
+      infBanner.textContent = `Inference Mode: ${bundle.inferenceMode.label}`;
+    }
+    const orientSel = document.getElementById("orientation-select");
+    if (orientSel) orientSel.value = bundle.orientation;
+
+    // Sync inputs without clobbering focused empty edits
+    const syncNum = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && document.activeElement !== el) {
+        el.value = val == null ? "" : String(val);
+      }
+    };
+    syncNum("inp-w1", bundle.corridor.approachWidthIn);
+    syncNum("inp-w2", bundle.corridor.afterWidthIn);
+    syncNum("inp-door-w", bundle.doorway.widthIn);
+    syncNum("inp-door-h", bundle.doorway.heightIn);
+    syncNum("tol-side", bundle.tolerances.sideClearanceIn);
+    syncNum("tol-top", bundle.tolerances.topClearanceIn);
+
+    // Separate Result Cards: Doorway vs Complete Modeled Turn
+    const ev = bundle.evaluation;
+    const renderOutcomeCard = (cardId, badgeId, sentenceId, reasonId, res) => {
+      const card = document.getElementById(cardId);
+      const badge = document.getElementById(badgeId);
+      const sentence = document.getElementById(sentenceId);
+      const reason = document.getElementById(reasonId);
+      if (!card || !res) return;
+      const cls =
+        res.outcome === OUTCOME.DEMONSTRATED
+          ? "pass"
+          : res.outcome === OUTCOME.OBSTRUCTION_PROVED
+          ? "blocked"
+          : "unresolved";
+      card.className = `result-card ${cls}`;
+      if (badge) {
+        badge.textContent = res.outcome;
+        badge.className = `outcome-pill ${cls}`;
+      }
+      if (sentence) sentence.textContent = res.sentence;
+      if (reason) reason.textContent = res.reason || "";
+    };
+
+    renderOutcomeCard(
+      "card-doorway",
+      "badge-doorway",
+      "sentence-doorway",
+      "reason-doorway",
+      ev.doorwayResult
+    );
+    renderOutcomeCard("card-turn", "badge-turn", "sentence-turn", "reason-turn", ev.turnResult);
+
+    // Override Turn card framing with measurement-aware Coordinator Decision while preserving midpoint detail
+    const dec = bundle.decision;
+    if (dec) {
+      const turnCard = document.getElementById("card-turn");
+      if (turnCard) turnCard.className = `result-card ${dec.pillClass || "unresolved"}`;
+      const dPill = document.getElementById("decision-pill-turn");
+      if (dPill) {
+        dPill.textContent = dec.pill;
+        dPill.className = `outcome-pill ${dec.pillClass || "unresolved"}`;
+      }
+      const dHead = document.getElementById("decision-headline-turn");
+      if (dHead) dHead.textContent = dec.headline;
+      const dExp = document.getElementById("decision-explanation-turn");
+      if (dExp) dExp.textContent = dec.explanation || "";
+      const dNext = document.getElementById("decision-next-action-turn");
+      if (dNext) dNext.textContent = dec.nextAction ? `Next action: ${dec.nextAction}` : "";
+      const dScope = document.getElementById("decision-scope-turn");
+      if (dScope) dScope.textContent = `${dec.uncertaintyLabel} ${dec.scopeNote}`;
+    }
+
+    // Swept verification badge
+    const sweptBadge = document.getElementById("swept-badge");
+    if (sweptBadge) {
+      if (ev.path?.found) {
+        const lb = ev.path.swept.minContinuousLowerBoundIn;
+        const eps = ev.path.swept.maxIntervalErrorBoundIn;
+        sweptBadge.textContent = `Conservative Swept Proof: ${ev.path.poses.length} poses, ${ev.path.swept.totalSubSteps} checks (${ev.path.swept.totalAdaptiveSplits} adaptive splits), continuous lower bound ${lb.toFixed(3)}" (max interval bound ${eps.toFixed(4)}")`;
+        sweptBadge.hidden = false;
+      } else {
+        sweptBadge.hidden = true;
+      }
+    }
+
+    // Enable/disable replay controls
+    const hasPath = !!ev.path?.found;
+    for (const id of ["btn-play", "btn-reset-replay", "replay-scrubber"]) {
+      const el = document.getElementById(id);
+      if (el) el.disabled = !hasPath;
+    }
+
+    // Stated Assumptions panel
+    const assumEl = document.getElementById("assumptions-list");
+    if (assumEl) {
+      assumEl.innerHTML = Object.entries(ev.assumptions)
+        .map(([k, v]) => `<li><strong>${k}:</strong> ${v}</li>`)
+        .join("");
+    }
+
+    // "Show me what to measure" interactive guidance box
+    const guideBox = document.getElementById("measure-guidance-box");
+    const guideHeadline = document.getElementById("measure-headline");
+    const guideWhy = document.getElementById("measure-why");
+    const guideRow = document.getElementById("guided-input-row");
+    const guideLabel = document.getElementById("guided-label");
+    if (guideBox) {
+      const g = ev.measurementGuidance;
+      if (g) {
+        guideBox.hidden = false;
+        guideBox.className = `measure-box ${g.controlsOutcome ? "controlling" : "info"}`;
+        if (guideHeadline) guideHeadline.textContent = g.headline;
+        if (guideWhy) guideWhy.textContent = g.whyItMatters || "";
+        if (guideRow && guideLabel && g.primaryField) {
+          guideRow.hidden = !g.endpoints;
+          guideLabel.textContent = `Enter ${g.primaryLabel} (in):`;
+          const guidedInp = document.getElementById("guided-input");
+          if (guidedInp) {
+            guidedInp.placeholder = g.thresholdIn != null ? String(g.thresholdIn) : "Enter inches";
+          }
+        }
+      } else if (!bundle.peerStatus.supplierConsented || !bundle.peerStatus.venueConsented) {
+        guideBox.hidden = false;
+        guideBox.className = "measure-box info";
+        if (guideHeadline) {
+          guideHeadline.textContent =
+            "A Cognizant peer publisher was declined or not verified. Re-verify peers with visitor consent to determine missing route facts.";
+        }
+        if (guideWhy) guideWhy.textContent = "";
+        if (guideRow) guideRow.hidden = true;
+      } else {
+        guideBox.hidden = true;
+      }
+    }
+    this.updateScaleEquivalenceNote();
+
+    // Fact Provenance Ledger
+    const provBody = document.getElementById("provenance-rows");
+    if (provBody) {
+      const c = bundle.activeCase;
+      const fmtCaseVal = () => {
+        if (!bundle.peerStatus.supplierConsented) return "UNRESOLVED (Peer Denied / Awaiting Consent)";
+        if (!c) return "UNRESOLVED (No active case)";
+        const dims = `${c.lengthIn ?? "OMITTED"}" × ${c.widthIn ?? "OMITTED"}" × ${c.heightIn ?? "OMITTED"}"`;
+        return `${dims} (${c.name})`;
+      };
+      const rows = [
+        {
+          fact: "Shipping Case Dimensions",
+          value: fmtCaseVal(),
+          source: bundle.peerStatus.supplierPublisher,
+          detail: bundle.provenance.caseDims,
+        },
+        {
+          fact: "Documented Doorway (Level 2 Hall)",
+          value: bundle.peerStatus.venueConsented
+            ? `${formatInches(bundle.doorway.widthIn)} × ${formatInches(bundle.doorway.heightIn)}`
+            : "UNRESOLVED (Peer Denied)",
+          source: bundle.peerStatus.venuePublisher,
+          detail: bundle.provenance.doorway,
+        },
+        {
+          fact: "Service / Approach Corridor Width (W1)",
+          value: formatInches(bundle.corridor.approachWidthIn),
+          source:
+            bundle.corridor.approachWidthIn == null
+              ? "Missing from Historical 2023 Venue Manual"
+              : "Tabletop / Coordinator Measurement",
+          detail: bundle.provenance.approachWidthIn,
+        },
+        {
+          fact: "Post-Doorway / Turning Corridor Width (W2)",
+          value:
+            bundle.corridor.afterWidthIn == null
+              ? "NOT OBSERVED (Unknown)"
+              : `${formatInches(bundle.corridor.afterWidthIn)}${bundle.observationMeta?.afterWidthIn?.uncertaintyIn ? ` (±${bundle.observationMeta.afterWidthIn.uncertaintyIn.toFixed(2)}")` : ""}`,
+          source:
+            bundle.corridor.afterWidthIn == null
+              ? "Not observed (Required line only)"
+              : bundle.observationMeta?.afterWidthIn?.sourceLabel || "Coordinator Observation",
+          detail: bundle.provenance.afterWidthIn,
+        },
+      ];
+      provBody.innerHTML = rows
+        .map(
+          (r) => `
+          <tr>
+            <td><strong>${r.fact}</strong></td>
+            <td><code>${r.value}</code></td>
+            <td>${r.source}</td>
+            <td>${r.detail}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    // Browser-Side Peer Trace Evidence List
+    const traceEl = document.getElementById("peer-trace-list");
+    if (traceEl) {
+      if (bundle.peerTraceEvents.length === 0) {
+        traceEl.innerHTML =
+          '<li class="muted">No live Cognizant peer calls executed yet in this tab. Click "Verify Peers via Cognizant Protocol" above.</li>';
+      } else {
+        traceEl.innerHTML = [...bundle.peerTraceEvents]
+          .slice(-14)
+          .reverse()
+          .map(
+            (e) =>
+              `<li><code>[${e.eventType}]</code> ${e.peerOrigin || e.origin || ""} ${e.tool || ""} <strong>${e.status || ""}</strong> — ${e.detail || ""}</li>`
+          )
+          .join("");
+      }
+    }
+
+    this.renderDiagramOnly();
+  }
+}
+
+if (typeof document !== "undefined") {
+  window.addEventListener("DOMContentLoaded", () => {
+    const ui = new PlannerUI();
+    ui.init();
+    window.__routePlannerUI = ui;
+  });
+}

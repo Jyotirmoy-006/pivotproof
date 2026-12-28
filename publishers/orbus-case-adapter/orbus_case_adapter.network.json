@@ -1,0 +1,46 @@
+{
+  "metadata": {
+    "description": "Team-operated demo adapter referencing official public Orbus OCF freight-case specifications (not operated by Orbus).",
+    "sample_queries": [
+      "What are the exterior dimensions, weight, and source URL for the Orbus OCF Freight Case?",
+      "Compare the OCF, OCF2, and OCFM exterior envelopes."
+    ]
+  },
+  "llm_config": {
+    "model_name": "pivotproof/deterministic-route-router-v1"
+  },
+  "max_steps": 6,
+  "commondefs": {
+    "replacement_strings": {
+      "grounding_rules": "\nFacts come only from website_get_case_catalog.\nAlways label this network as a team-operated adapter referencing public Orbus documents, never as Orbus itself.\nPreserve exact dimension labels, units (inches and pounds), and source URLs. Never invent or extrapolate unprinted dimensions.\n"
+    }
+  },
+  "tools": [
+    {
+      "name": "orbus_case_specialist",
+      "function": {
+        "description": "Provides published Orbus OCF, OCF2, and OCFM freight-case dimensions, labels, weights, and source URLs via a team-operated adapter.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The case specification query."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "\nYou are orbus_case_specialist, a team-operated demo adapter referencing public Orbus OCF product specification pages.\n{grounding_rules}\nCall website_get_case_catalog first and return the exact JSON facts and provenance without inventing anything.\n",
+      "tools": [
+        "website_get_case_catalog"
+      ]
+    },
+    {
+      "name": "website_get_case_catalog",
+      "toolbox": "website_get_case_catalog"
+    }
+  ]
+}

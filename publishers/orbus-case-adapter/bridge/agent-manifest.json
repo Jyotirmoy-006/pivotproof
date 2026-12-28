@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "orbus_case_adapter"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

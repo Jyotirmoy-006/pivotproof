@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "acc_venue_adapter",
+      "front_man": "acc_venue_specialist",
+      "aliases": [
+        "acc_venue_adapter",
+        "acc_venue_specialist"
+      ],
+      "url": "acc_venue_adapter"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

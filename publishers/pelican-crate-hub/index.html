@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>External Freight Crate Hub (Unfamiliar 3rd Publisher — Team-Operated)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="banner">
+      <div class="badge">UNFAMILIAR 3RD PUBLISHER · localhost:8084 · CONTRACT pivotproof-case-supplier/v1</div>
+      <h1>External Freight Crate Hub — Unfamiliar 3rd Publisher</h1>
+      <p class="notice" id="adapter-notice">
+        Team-operated external 3rd publisher on a fresh origin (<code>http://localhost:8084/pelican_crate_hub</code>), implementing <code>pivotproof-case-supplier/v1</code> with clearly labeled synthetic fixtures plus the official Pelican 0550 Protector Transport Case spec.
+      </p>
+    </header>
+
+    <section class="panel">
+      <h2>Published Freight Crate Catalog (Read from <code>crate-catalog.json</code>)</h2>
+      <div id="crate-list" class="cards">Loading catalog…</div>
+    </section>
+
+    <section class="panel" id="assistant">
+      <h2>Ask External Freight Crate Hub</h2>
+      <p id="assistant-status" class="status">Connecting browser runtime…</p>
+      <div id="agent-app" class="ns-composed-app">
+        <div data-ns-slot="header"></div>
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./script.js"></script>
+  <script type="module" src="./site.js"></script>
+</body>
+</html>

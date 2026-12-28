@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orbus OCF Case Adapter (Team-Operated Demo Publisher)</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="banner">
+      <div class="badge">TEAM-OPERATED ADAPTER · localhost:8081</div>
+      <h1>Orbus OCF Freight-Case Spec Publisher</h1>
+      <p class="notice" id="adapter-notice">
+        Team-operated demo adapter referencing official public Orbus Exhibit &amp; Display Group freight-case pages (not operated by Orbus).
+      </p>
+    </header>
+
+    <section class="panel">
+      <h2>Published Case Catalog (Read from <code>specs.json</code>)</h2>
+      <div id="case-list" class="cards">Loading published specs…</div>
+    </section>
+
+    <section class="panel" id="assistant">
+      <h2>Ask Orbus Case Adapter</h2>
+      <p id="assistant-status" class="status">Connecting browser runtime…</p>
+      <div id="agent-app" class="ns-composed-app">
+        <div data-ns-slot="header"></div>
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+        <div data-ns-slot="settings"></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="./script.js"></script>
+  <script type="module" src="./site.js"></script>
+</body>
+</html>

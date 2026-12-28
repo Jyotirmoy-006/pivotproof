@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "pelican_crate_hub",
+      "front_man": "pelican_crate_advisor",
+      "aliases": [
+        "pelican_crate_hub",
+        "pelican_crate_advisor"
+      ],
+      "url": "pelican_crate_hub"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

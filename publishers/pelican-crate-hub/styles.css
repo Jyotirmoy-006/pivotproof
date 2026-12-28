@@ -1,0 +1,20 @@
+:root {
+  --ns-primary: #0f766e;
+  --ns-accent: #115e59;
+  --ns-bg: #f0fdfa;
+  --ns-fg: #0f172a;
+}
+body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--ns-bg); color: var(--ns-fg); }
+.shell { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+.banner { background: #fff; border: 1px solid #99f6e4; border-left: 5px solid var(--ns-primary); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; background: #ccfbf1; color: #115e59; padding: 3px 8px; border-radius: 6px; margin-bottom: 8px; }
+h1 { margin: 0 0 8px; font-size: 22px; }
+.notice { margin: 0; padding: 8px 12px; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; font-size: 13px; color: #78350f; }
+.panel { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; background: #f8fafc; }
+.card h3 { margin: 0 0 6px; font-size: 15px; }
+.kv { font-size: 12px; line-height: 1.5; margin: 2px 0; }
+.status { font-size: 13px; color: #475569; }
+#agent-app { display: grid; grid-template-columns: 1fr 280px; gap: 12px; }
+#agent-app [data-ns-slot="header"], #agent-app [data-ns-slot="settings"] { grid-column: 1 / -1; }

@@ -1,0 +1,76 @@
+{
+  "brand": "Albany Capital Center Venue Adapter (Historical 2023 — Team-Operated)",
+  "networks": [
+    {
+      "name": "acc_venue_adapter",
+      "front_man": "acc_venue_specialist",
+      "hocon": "./acc_venue_adapter.network.json",
+      "description": "Team-operated historical demo adapter referencing the Lucky Leaf Expo 2023 Exhibitor Manual at Albany Capital Center (not operated by Albany Capital Center).",
+      "tags": [
+        "agentified-website",
+        "team-operated-adapter",
+        "historical-record"
+      ],
+      "sample_queries": [
+        "What doorway and freight elevator dimensions are published in the historical 2023 Albany Capital Center manual?",
+        "Which receiving-route dimensions are missing from the 2023 exhibitor manual?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8089/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Publishes historical Albany Capital Center 2023 route facts through bridge/bridge-actions.js to allowed callers."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "acc_venue_adapter",
+    "front_man": "acc_venue_specialist",
+    "available": false,
+    "reason": "Static Cognizant Open Agentic Web historical adapter bundle."
+  },
+  "theme": {
+    "primary": "#7c2d12"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "acc_venue_adapter",
+        "front_man": "acc_venue_specialist",
+        "aliases": [
+          "acc_venue_adapter",
+          "acc_venue_specialist"
+        ],
+        "url": "acc_venue_adapter"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_venue_route_facts"
+    ]
+  }
+}

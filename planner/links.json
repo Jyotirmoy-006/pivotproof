@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "networks": {
+    "route_planner": {
+      "orbus_case_adapter": "http://localhost:8081/orbus_case_adapter",
+      "acc_venue_adapter": "http://[::1]:8083/acc_venue_adapter"
+    }
+  }
+}

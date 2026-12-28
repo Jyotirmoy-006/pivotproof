@@ -1,0 +1,86 @@
+{
+  "brand": "PivotProof Bulky-Delivery Route Planner",
+  "networks": [
+    {
+      "name": "route_planner",
+      "front_man": "route_planner_assistant",
+      "hocon": "./route_planner.network.json",
+      "description": "Verify rigid freight-case clearance across documented venue doorways and right-angle turns with Cognizant peer publishers and show-me-what-to-measure guidance.",
+      "tags": [
+        "agentified-website",
+        "bulky-delivery",
+        "geometry-planner"
+      ],
+      "sample_queries": [
+        "Fetch Orbus case dimensions and historical Albany Capital Center route facts, then evaluate the route.",
+        "Measure W2 = 48 in and check whether the right-angle turn passes.",
+        "Switch case to ocf2 and check clearance.",
+        "Reset peer records and clear tabletop measurements."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8089/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "http://localhost:8081",
+    "http://[::1]:8083"
+  ],
+  "peer_policy": {
+    "mode": "open",
+    "deny_origins": [],
+    "note": "Allows connecting judge-supplied external case-supplier networks implementing pivotproof-case-supplier/v1; every third-party origin still requires explicit visitor consent before contact."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "route_planner",
+    "front_man": "route_planner_assistant",
+    "available": false,
+    "reason": "Static Cognizant Open Agentic Web application bundle."
+  },
+  "theme": {
+    "primary": "#1d4ed8"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "route_planner",
+        "front_man": "route_planner_assistant",
+        "aliases": [
+          "route_planner",
+          "route_planner_assistant"
+        ],
+        "url": "route_planner"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_route_state",
+      "apply_peer_facts",
+      "update_measurement",
+      "select_case",
+      "set_scenario_mode",
+      "reset_route_state"
+    ]
+  }
+}

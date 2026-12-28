@@ -1,0 +1,69 @@
+{
+  "contract": "pivotproof-case-supplier/v1",
+  "publisher": "pelican_crate_hub",
+  "adapterNotice": "Team-operated external 3rd publisher serving both clearly labeled synthetic test crates and an official Pelican 0550 Protector Transport Case record (not affiliated with Pelican Products or Orbus).",
+  "retrievedDate": "2026-12-27",
+  "cases": [
+    {
+      "id": "synthetic-crate-53x42x28",
+      "name": "TitanBox-5300 Fictional Freight Crate (Synthetic 53\"×42\"×28\" Obstruction Fixture)",
+      "recordType": "synthetic-test-geometry",
+      "isRealRecord": false,
+      "sourceUrls": [
+        "http://localhost:8084/crate-catalog.json"
+      ],
+      "publishedDate": "2026-12-27 (Synthetic test fixture — fictional product name, not a Pelican case)",
+      "exactLabels": {
+        "Synthetic Test Envelope": "53 in (Length) × 42 in (Width) × 28 in (Height)",
+        "Synthetic Weight": "92 lbs",
+        "Manufacturer Affiliation": "None — synthetic obstruction fixture for protocol portability testing"
+      },
+      "lengthIn": 53,
+      "widthIn": 42,
+      "heightIn": 28,
+      "weightLbs": 92
+    },
+    {
+      "id": "pelican-0550",
+      "name": "Pelican 0550 Protector Transport Case (Official Exterior Spec)",
+      "recordType": "published-product-spec",
+      "isRealRecord": true,
+      "sourceUrls": [
+        "https://www.pelican.com/us/en/product/cases/transport-case/0550"
+      ],
+      "retrievedDate": "2026-12-27",
+      "publishedDate": "No explicit revision date printed on product page (retrieved 2026-12-27)",
+      "exactLabels": {
+        "Exterior Dimensions (Length × Width × Depth)": "51.05 in × 27.54 in × 22.79 in (129.67 cm × 69.95 cm × 57.89 cm)",
+        "Exterior Length": "51.05 in (129.67 cm)",
+        "Exterior Width": "27.54 in (69.95 cm)",
+        "Exterior Depth": "22.79 in (57.89 cm)",
+        "Interior Dimensions": "47.57 in × 24.07 in × 17.68 in (120.83 cm × 61.14 cm × 44.91 cm)",
+        "Weight (Empty / No Foam)": "79.20 lbs (35.92 kg)",
+        "Weight (With Foam)": "95.00 lbs (43.09 kg)",
+        "Optional Caster Overhang Height": "Not published in standard exterior spec (kept unknown)"
+      },
+      "lengthIn": 51.05,
+      "widthIn": 27.54,
+      "heightIn": 22.79,
+      "weightLbs": 79.2
+    },
+    {
+      "id": "unmeasured-crate-b",
+      "name": "MysteryCrate-U48 (Fictional Unmeasured Crate — Width Omitted)",
+      "recordType": "synthetic-test-geometry",
+      "isRealRecord": false,
+      "sourceUrls": [
+        "http://localhost:8084/crate-catalog.json"
+      ],
+      "publishedDate": "2026-12-27 (Synthetic incomplete test fixture — width intentionally omitted)",
+      "exactLabels": {
+        "Exterior Length": "48 in",
+        "Exterior Width": "Unknown / omitted",
+        "Exterior Height": "24 in"
+      },
+      "lengthIn": 48,
+      "heightIn": 24
+    }
+  ]
+}

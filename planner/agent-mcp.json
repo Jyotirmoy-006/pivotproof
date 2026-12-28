@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "route_planner",
+  "front_man": "route_planner_assistant",
+  "available": false,
+  "reason": "Static Cognizant Open Agentic Web application bundle."
+}
