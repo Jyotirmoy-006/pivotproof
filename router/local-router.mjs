@@ -428,10 +428,20 @@ function streamCompletion(res, model, decision, corsOrigin = "*") {
   sendSse(res, chunks, corsOrigin);
 }
 
-export function startLocalRouter(portArg = null, options = {}) {
+async function readRequestJson(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") return JSON.parse(req.body || "{}");
+  let body = "";
+  for await (const chunk of req) {
+    body += chunk;
+  }
+  return JSON.parse(body || "{}");
+}
+
+export function createRouterHandler(options = {}) {
   const cfg = loadDeploymentConfig(options.configPath);
   const routerCfg = cfg.services?.router || {};
-  const port = portArg != null ? portArg : Number(routerCfg.port ?? 8089);
+  const port = options.port != null ? options.port : Number(routerCfg.port ?? 8089);
   const host = options.host || routerCfg.host || "127.0.0.1";
   const corsOrigin = options.corsOrigin || cfg.cors?.routerAllowOrigin || "*";
   const modelId = options.model || routerCfg.model || DEFAULT_MODEL_ID;
@@ -458,8 +468,9 @@ export function startLocalRouter(portArg = null, options = {}) {
     } catch {}
   };
 
-  const handler = (req, res) => {
-    const url = new URL(req.url, publicOrigin);
+  const handler = async (req, res) => {
+    const reqOrigin = req.headers?.host ? `https://${req.headers.host}` : publicOrigin;
+    const url = new URL(req.url || "/", reqOrigin);
     if (req.method === "OPTIONS") {
       res.writeHead(204, {
         "Access-Control-Allow-Origin": corsOrigin,
@@ -503,60 +514,54 @@ export function startLocalRouter(portArg = null, options = {}) {
     }
 
     if (req.method === "POST" && (url.pathname === "/v1/chat/completions" || url.pathname === "/chat/completions")) {
-      let body = "";
-      req.on("data", (chunk) => {
-        body += chunk;
-      });
-      req.on("end", () => {
-        try {
-          const reqJson = JSON.parse(body || "{}");
-          const model = reqJson.model || modelId;
-          const decision = makeToolDecision(reqJson.messages || [], reqJson.tools || []);
-          logEvent(req, {
-            status: 200,
-            kind: "chat_completion",
-            model,
-            stream: reqJson.stream !== false,
-            toolCalls: (decision.toolCalls || []).map((tc) => ({ name: tc.name, arguments: tc.arguments })),
-            hasFinalText: Boolean(decision.text),
-          });
-          if (reqJson.stream !== false) {
-            streamCompletion(res, model, decision, corsOrigin);
-          } else {
-            const msg = decision.toolCalls
-              ? {
-                  role: "assistant",
-                  content: null,
-                  tool_calls: decision.toolCalls.map((tc) => ({
-                    id: tc.id,
-                    type: "function",
-                    function: { name: tc.name, arguments: tc.arguments },
-                  })),
-                }
-              : { role: "assistant", content: decision.text || "" };
-            sendJson(
-              res,
-              200,
-              {
-                id: `chatcmpl_${Date.now()}`,
-                object: "chat.completion",
-                model,
-                choices: [
-                  {
-                    index: 0,
-                    message: msg,
-                    finish_reason: decision.toolCalls ? "tool_calls" : "stop",
-                  },
-                ],
-              },
-              corsOrigin
-            );
-          }
-        } catch (err) {
-          logEvent(req, { status: 400, kind: "error", message: err.message });
-          sendJson(res, 400, { error: { message: err.message } }, corsOrigin);
+      try {
+        const reqJson = await readRequestJson(req);
+        const model = reqJson.model || modelId;
+        const decision = makeToolDecision(reqJson.messages || [], reqJson.tools || []);
+        logEvent(req, {
+          status: 200,
+          kind: "chat_completion",
+          model,
+          stream: reqJson.stream !== false,
+          toolCalls: (decision.toolCalls || []).map((tc) => ({ name: tc.name, arguments: tc.arguments })),
+          hasFinalText: Boolean(decision.text),
+        });
+        if (reqJson.stream !== false) {
+          streamCompletion(res, model, decision, corsOrigin);
+        } else {
+          const msg = decision.toolCalls
+            ? {
+                role: "assistant",
+                content: null,
+                tool_calls: decision.toolCalls.map((tc) => ({
+                  id: tc.id,
+                  type: "function",
+                  function: { name: tc.name, arguments: tc.arguments },
+                })),
+              }
+            : { role: "assistant", content: decision.text || "" };
+          sendJson(
+            res,
+            200,
+            {
+              id: `chatcmpl_${Date.now()}`,
+              object: "chat.completion",
+              model,
+              choices: [
+                {
+                  index: 0,
+                  message: msg,
+                  finish_reason: decision.toolCalls ? "tool_calls" : "stop",
+                },
+              ],
+            },
+            corsOrigin
+          );
         }
-      });
+      } catch (err) {
+        logEvent(req, { status: 400, kind: "error", message: err.message });
+        sendJson(res, 400, { error: { message: err.message } }, corsOrigin);
+      }
       return;
     }
 
@@ -564,6 +569,11 @@ export function startLocalRouter(portArg = null, options = {}) {
     sendJson(res, 404, { error: "Not found" }, corsOrigin);
   };
 
+  return { handler, cfg, publicOrigin, host, port, v1Path, modelId };
+}
+
+export function startLocalRouter(portArg = null, options = {}) {
+  const { handler, host, port, publicOrigin, v1Path } = createRouterHandler({ ...options, port: portArg });
   const server =
     options.tlsCert && options.tlsKey
       ? https.createServer(

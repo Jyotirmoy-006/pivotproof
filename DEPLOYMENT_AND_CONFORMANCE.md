@@ -73,3 +73,20 @@ node .\scripts\apply_deployment.mjs --config .\deployment-config.production.exam
 
 - **Hardened Browser Harness ([`scripts/chrome_harness.mjs`](./scripts/chrome_harness.mjs)):** Captures executable path (`CHROME` / `CHROME_BIN` / OS install paths), `Browser.getVersion`, `chrome.exitCode` / `signal`, `chrome.stderr` / `stdout` tails, and `lastCdpStep`, and never silently skips when Chromium is unavailable or fails. Distinguishes OS sandbox/environment restrictions (e.g., `"No usable sandbox"`) from application failures without passing `--no-sandbox`, `--disable-web-security`, or `--ignore-certificate-errors`.
 - **Real HTTPS Socket Rehearsal (`tests/t05_deployment.test.mjs`):** Spawns all five actual built services (`serve_site.mjs` × 4 + `local-router.mjs`) over TLS sockets (`--tls-cert`, `--tls-key`, `--log`) across five distinct local HTTPS origins (`https://127.0.0.1:<p>`, `https://localhost:<p>`, `https://[::1]:<p>`) using a per-run temporary `openssl` SAN cert pinned solely to the isolated Chromium process via `--ignore-certificate-errors-spki-list=<sha256-spki>` (zero OS trust store changes and zero DevTools request fulfillment). Verifies default Orbus/ACC consent, denied consent (stale data cleared), unfamiliar publisher (`pelican_crate_hub`), unavailable peer (stale data cleared), and the camera-optional fixed-wall walkthrough.
+
+---
+
+## 4. Verified Live Public Vercel Deployment (Free Hobby Tier)
+
+Generated via [`scripts/deploy_vercel.mjs`](./scripts/deploy_vercel.mjs) into [`deployment-config.vercel.json`](./deployment-config.vercel.json) with `--audit-no-loopback` (`loopbackFindings: []`):
+
+- **Planner:** `https://pivotproof-planner-nu.vercel.app` (`route_planner`)
+- **Orbus Adapter:** `https://pivotproof-orbus.vercel.app` (`orbus_case_adapter`)
+- **ACC Venue Adapter:** `https://pivotproof-acc.vercel.app` (`acc_venue_adapter`)
+- **Pelican Crate Hub:** `https://pivotproof-pelican.vercel.app` (`pelican_crate_hub`)
+- **Deterministic Router:** `https://pivotproof-router.vercel.app` (`/v1/models`, `/v1/chat/completions`)
+
+Live checks observed against those production URLs:
+- **`scripts/check_partner.mjs`:** Passed (`OK`) for `orbus_case_adapter`, `acc_venue_adapter`, and `pelican_crate_hub` callable from `https://pivotproof-planner-nu.vercel.app`.
+- **`conformance/check_site.mjs` (without `--local-site` or `--scripted-only`):** All 4 public site URLs returned `Result: PASS. The files and the page meet the Stage 1 criteria.` with `P2 page.model: PASS` hitting `https://pivotproof-router.vercel.app` HTTP 200 (zero warnings; `CONFORMANCE_OTARI_API_KEY` not set, so the optional Otari BYOK check did not run).
+- **`scripts/verify_live_vercel.mjs`:** Passed (`0` loopback browser requests, `0` console errors) verifying live consent, provenance, declined stale-data purge, Pelican 0550 switch, `"Remeasure this span"`, ruler refinement `"Demonstrated across stated interval"`, and continuous path replay.

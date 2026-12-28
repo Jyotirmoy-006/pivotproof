@@ -1,0 +1,49 @@
+{
+  "profile": "vercel-production",
+  "description": "Live Vercel Hobby HTTPS origins for all five PivotProof services.",
+  "cors": {
+    "publicArtifactsOrigin": "*",
+    "routerAllowOrigin": "*"
+  },
+  "services": {
+    "planner": {
+      "origin": "https://pivotproof-planner-nu.vercel.app",
+      "host": "pivotproof-planner-nu.vercel.app",
+      "port": 443,
+      "openAs": "pivotproof-planner-nu.vercel.app",
+      "network": "route_planner",
+      "frontMan": "route_planner_assistant"
+    },
+    "supplier": {
+      "origin": "https://pivotproof-orbus.vercel.app",
+      "host": "pivotproof-orbus.vercel.app",
+      "port": 443,
+      "openAs": "pivotproof-orbus.vercel.app",
+      "network": "orbus_case_adapter",
+      "frontMan": "orbus_case_specialist"
+    },
+    "venue": {
+      "origin": "https://pivotproof-acc.vercel.app",
+      "host": "pivotproof-acc.vercel.app",
+      "port": 443,
+      "openAs": "pivotproof-acc.vercel.app",
+      "network": "acc_venue_adapter",
+      "frontMan": "acc_venue_specialist"
+    },
+    "externalSupplier": {
+      "origin": "https://pivotproof-pelican.vercel.app",
+      "host": "pivotproof-pelican.vercel.app",
+      "port": 443,
+      "openAs": "pivotproof-pelican.vercel.app",
+      "network": "pelican_crate_hub",
+      "frontMan": "pelican_crate_advisor"
+    },
+    "router": {
+      "origin": "https://pivotproof-router.vercel.app",
+      "host": "pivotproof-router.vercel.app",
+      "port": 443,
+      "v1Path": "/v1",
+      "model": "pivotproof/deterministic-route-router-v1"
+    }
+  }
+}
