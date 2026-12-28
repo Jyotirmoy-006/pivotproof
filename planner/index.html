@@ -3,215 +3,230 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PivotProof T01 — Bulky-Delivery Route Planner</title>
+  <title>PivotProof — Bulky-Delivery Route Planner</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <header class="topbar">
     <div>
-      <h1>PivotProof T01 — Bulky-Delivery Route Planner</h1>
-      <p>Exhibitor Delivery Coordinator · Rigid Freight-Case Doorway &amp; 90° Turn Verification</p>
+      <h1>PivotProof — Bulky-Delivery Route Planner</h1>
+      <p>Check whether a rigid shipping case can clear a doorway and 90° hallway turn, and see what to measure next.</p>
     </div>
-    <div class="mode-switch">
-      <button id="btn-mode-real" type="button" class="btn active">Real Published Records</button>
-      <button id="btn-mode-tabletop" type="button" class="btn">Open Tabletop Scenario</button>
-      <button id="btn-verify-peers" type="button" class="btn teal">Verify Peers via Cognizant Protocol</button>
+    <div id="start-screen" class="start-actions" role="region" aria-label="Choose workflow">
+      <button id="btn-start-delivery" type="button" class="btn primary active">Check my delivery</button>
+      <button id="btn-start-example" type="button" class="btn teal">Try an example</button>
     </div>
   </header>
 
   <main class="container">
     <div id="scenario-banner" class="scenario-banner real">
-      MODE: REAL PUBLISHED RECORDS
-    </div>
-    <div id="demo-disclosure-banner" class="scenario-banner tabletop" style="font-weight:500;font-size:12.5px;margin-top:-6px;">
-      <strong>Honest Demo Disclosure:</strong> This browser demo runs without a camera using a labeled synthetic tabletop scene (47.04&quot; fixed test wall). Physical marker tracking accuracy and real-world benefit to delivery coordinators still require field testing with live hardware and human trials.
+      CHECK MY DELIVERY — Starts with blank route measurements. Enter your case and doorway/hallway dimensions below.
     </div>
 
-    <div class="grid-main">
-      <!-- Left Column: Inputs & Presets -->
-      <section>
+    <div id="example-controls-bar" class="example-bar" hidden>
+      <div class="example-bar-row">
+        <strong>Example Scenario:</strong>
+        <button id="btn-mode-real" type="button" class="btn-mini active">Historical Records (Orbus OCF + ACC 2023)</button>
+        <button id="btn-mode-tabletop" type="button" class="btn-mini">Open Tabletop Scenario</button>
+        <label for="preset-select" class="sr-only">Example Presets</label>
+        <select id="preset-select" aria-label="Example Verification Presets">
+          <option value="">— Example scenarios —</option>
+          <option value="real-records">Historical Records (Orbus OCF + ACC 2023; Missing H1 &amp; H2)</option>
+          <option value="tabletop-one-unknown">Tabletop: 1 Missing Width (H1=46", H2=Unknown)</option>
+          <option value="tabletop-clear-fit">Tabletop: Clear Fit (H1=48", H2=54")</option>
+          <option value="tabletop-near-boundary">Tabletop: Near-Boundary Fit (H1=46", H2=48")</option>
+          <option value="tabletop-blocked-turn">Tabletop: Proved Turn Obstruction (H1=44", H2=44")</option>
+          <option value="tabletop-blocked-door">Tabletop: Proved Doorway Obstruction (Door 34"×92")</option>
+          <option value="tabletop-two-unknowns">Tabletop: Two Unknowns (Preserve H1 when H2 entered)</option>
+        </select>
+      </div>
+      <div id="demo-disclosure-banner" class="scenario-banner tabletop" style="font-weight:500;font-size:12.5px;margin:8px 0 0;">
+        <strong>Example Notice (Historical + Synthetic Scene):</strong> Historical Orbus / Albany Capital Center (Lucky Leaf Expo 2023) records and the camera-free synthetic tabletop scene (fixed 47.04&quot; test wall) stay strictly separate from <em>Check my delivery</em>. Physical camera marker accuracy and coordinator benefit still require hardware/human trials.
+      </div>
+    </div>
+
+    <div class="grid-main" id="main-workspace">
+      <!-- Left Column: Shipping Case & Route Measurements -->
+      <section id="inputs-column" class="inputs-col">
         <div class="panel">
-          <h2>1. Scenario &amp; Case Selection</h2>
-          <div class="field">
-            <label for="preset-select">Judge Verification Presets</label>
-            <select id="preset-select">
-              <option value="">— Select preset —</option>
-              <option value="real-records">Real Records (Orbus OCF + Historical ACC 2023; Missing W1 &amp; W2)</option>
-              <option value="tabletop-one-unknown">Tabletop: 1 Controlling Unknown (W1=46", W2=Unknown)</option>
-              <option value="tabletop-clear-fit">Tabletop: Clear Fit (W1=48", W2=54")</option>
-              <option value="tabletop-near-boundary">Tabletop: Near-Boundary Fit (W1=46", W2=48")</option>
-              <option value="tabletop-blocked-turn">Tabletop: Proved Turn Obstruction (W1=44", W2=44")</option>
-              <option value="tabletop-blocked-door">Tabletop: Proved Doorway Obstruction (Door 34"×92")</option>
-              <option value="tabletop-two-unknowns">Tabletop: Two Unknowns (Preserve W1 when W2 entered)</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="case-select">Shipping Case (Switch Cases)</label>
-            <select id="case-select"></select>
-          </div>
-
-          <div class="panel" style="padding:10px 12px;margin:10px 0;background:#f8fafc;">
-            <label for="external-supplier-url" style="display:block;font-size:12px;font-weight:700;color:#1e3a8a;margin-bottom:4px;">
-              External Case Supplier Publisher (Contract <code>pivotproof-case-supplier/v1</code>)
-            </label>
-            <div class="field-row" style="margin-bottom:6px;">
-              <input id="external-supplier-url" type="url" placeholder="https://supplier.example/network" value="">
-              <button id="btn-connect-supplier" type="button" class="btn primary" style="padding:6px 10px;font-size:12px;white-space:nowrap;">Connect &amp; Fetch</button>
+          <div class="panel-head-row">
+            <h2>1. Shipping Case &amp; Units</h2>
+            <div id="unit-toggle-group" class="segmented" role="group" aria-label="Measurement display unit">
+              <button id="btn-unit-in" type="button" class="seg-btn active" aria-pressed="true">Inches (in)</button>
+              <button id="btn-unit-cm" type="button" class="seg-btn" aria-pressed="false">Centimetres (cm)</button>
             </div>
-            <div class="field-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
-              <button id="btn-use-orbus" type="button" class="btn-mini">Use Default Orbus Peer</button>
-              <button id="btn-fill-pelican" type="button" class="btn-mini">Fill Demo 3rd Publisher</button>
-            </div>
-            <p id="supplier-connect-status" class="muted" style="font-size:11.5px;margin:6px 0 0;">
-              Active supplier peer: Default Orbus OCF Adapter
-            </p>
           </div>
 
-          <div class="field">
-            <label for="orientation-select">Upright Orientation on Level Floor</label>
+          <div class="segmented wide" role="group" aria-label="Case dimension source" style="margin-bottom:10px;">
+            <button id="btn-case-supplier" type="button" class="seg-btn active" aria-pressed="true">Select supplier case</button>
+            <button id="btn-case-custom" type="button" class="seg-btn" aria-pressed="false">Enter custom rigid case</button>
+          </div>
+
+          <!-- Supplier Case Block + Visible Consent Point -->
+          <div id="supplier-case-panel">
+            <div class="field">
+              <label for="case-select">Supplier Case Catalog</label>
+              <select id="case-select"></select>
+            </div>
+            <div id="supplier-consent-box" class="consent-point-box">
+              <div class="consent-point-head">
+                <span id="supplier-connect-status" class="muted" style="font-size:12px;">
+                  Active supplier: Orbus OCF Adapter (reference snapshot)
+                </span>
+                <div class="consent-point-actions">
+                  <button id="btn-verify-peers" type="button" class="btn-mini teal-mini">Verify via Supplier Peer</button>
+                  <button id="btn-jump-ext-supplier" type="button" class="btn-mini">Use external supplier URL…</button>
+                </div>
+              </div>
+              <div id="supplier-consent-host" aria-live="polite"></div>
+            </div>
+          </div>
+
+          <!-- User Custom Case Block -->
+          <div id="custom-case-panel" hidden>
+            <div class="user-provided-banner">
+              <span class="tag-user-provided">User-provided</span>
+              Manual dimensions below apply only to your delivery and convert losslessly between <code>in</code> and <code>cm</code>.
+            </div>
+            <div class="field">
+              <label for="inp-case-name">Case Name (optional)</label>
+              <input id="inp-case-name" type="text" placeholder="My Custom Rigid Case">
+            </div>
+            <div class="custom-dims-grid">
+              <div class="field">
+                <label for="inp-case-length"><span>Length (<span class="unit-label">in</span>)</span></label>
+                <div class="field-row">
+                  <input id="inp-case-length" type="number" step="0.01" min="0.1" max="2000" placeholder="Blank">
+                  <button id="clr-case-length" type="button" class="btn-mini">Clear</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="inp-case-width"><span>Width (<span class="unit-label">in</span>)</span></label>
+                <div class="field-row">
+                  <input id="inp-case-width" type="number" step="0.01" min="0.1" max="2000" placeholder="Blank">
+                  <button id="clr-case-width" type="button" class="btn-mini">Clear</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="inp-case-height"><span>Height (<span class="unit-label">in</span>)</span></label>
+                <div class="field-row">
+                  <input id="inp-case-height" type="number" step="0.01" min="0.1" max="2000" placeholder="Blank">
+                  <button id="clr-case-height" type="button" class="btn-mini">Clear</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field" style="margin-top:8px;">
+            <label for="orientation-select">Case Orientation on Level Floor</label>
             <select id="orientation-select">
-              <option value="flat-casters">Base-down / Casters-down (L × W footprint, H tall)</option>
-              <option value="upright-edge">Upright on edge (L × H footprint, W tall)</option>
+              <option value="flat-casters">Base-down / Casters-down (L × W floor footprint, H tall)</option>
+              <option value="upright-edge">Upright on edge (L × H floor footprint, W tall)</option>
             </select>
-          </div>
-
-          <div class="results-grid" style="margin-bottom:0;">
-            <div class="field">
-              <label for="tol-side">Wall Tolerance / Side (in)</label>
-              <input id="tol-side" type="number" step="0.1" min="0" max="12" value="0.5">
-            </div>
-            <div class="field">
-              <label for="tol-top">Header Tolerance (in)</label>
-              <input id="tol-top" type="number" step="0.1" min="0" max="12" value="0.5">
-            </div>
           </div>
         </div>
 
-        <div class="panel">
-          <h2>2. Route Measurements (Show Me What to Measure)</h2>
+        <div class="panel" id="measurements-panel">
+          <div class="panel-head-row">
+            <h2>2. Route Measurements</h2>
+            <button id="btn-clear-my-route" type="button" class="btn-mini">Clear all</button>
+          </div>
           <p class="muted" style="font-size:12px;margin:0 0 10px;">
-            Leave a field blank (or click Unknown) to preserve it as unmeasured. Entering one value never guesses or overwrites other unknowns.
+            Leave any unknown span blank or click <strong>I don't know</strong>. Each tag matches its span on the diagram; manual entries are labeled <strong>User-provided</strong>.
           </p>
 
-          <div class="field">
-            <label for="inp-door-w">Documented Doorway Clear Width (in)</label>
+          <div class="field measure-field" data-span="doorWidthIn">
+            <label for="inp-door-w"><span class="span-tag">D-W</span><span>Doorway clear width (<span class="unit-label">in</span>)</span></label>
             <div class="field-row">
-              <input id="inp-door-w" type="number" step="0.5" min="1" max="600" placeholder="Unknown">
-              <button id="clr-door-w" type="button" class="btn-mini">Unknown</button>
+              <input id="inp-door-w" type="number" step="0.01" min="0.1" max="2000" placeholder="I don't know">
+              <button id="clr-door-w" type="button" class="btn-mini">I don't know</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="inp-door-h">Documented Doorway Clear Height (in)</label>
+          <div class="field measure-field" data-span="doorHeightIn">
+            <label for="inp-door-h"><span class="span-tag">D-H</span><span>Doorway clear height (<span class="unit-label">in</span>)</span></label>
             <div class="field-row">
-              <input id="inp-door-h" type="number" step="0.5" min="1" max="600" placeholder="Unknown">
-              <button id="clr-door-h" type="button" class="btn-mini">Unknown</button>
+              <input id="inp-door-h" type="number" step="0.01" min="0.1" max="2000" placeholder="I don't know">
+              <button id="clr-door-h" type="button" class="btn-mini">I don't know</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="inp-w1">Service / Approach Corridor Width W1 (in)</label>
+          <div class="field measure-field" data-span="approachWidthIn">
+            <label for="inp-w1"><span class="span-tag">H1</span><span>Hallway before the turn (<span class="unit-label">in</span>)</span></label>
             <div class="field-row">
-              <input id="inp-w1" type="number" step="0.01" min="1" max="600" placeholder="Unknown (Missing)">
-              <button id="clr-w1" type="button" class="btn-mini">Unknown</button>
+              <input id="inp-w1" type="number" step="0.01" min="0.1" max="2000" placeholder="I don't know">
+              <button id="clr-w1" type="button" class="btn-mini">I don't know</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="inp-w2">Post-Doorway / Turning Corridor Width W2 (in)</label>
+          <div class="field measure-field" data-span="afterWidthIn">
+            <label for="inp-w2"><span class="span-tag">H2</span><span>Hallway after the turn (<span class="unit-label">in</span>)</span></label>
             <div class="field-row">
-              <input id="inp-w2" type="number" step="0.01" min="1" max="600" placeholder="Unknown (Missing)">
-              <button id="clr-w2" type="button" class="btn-mini">Unknown</button>
+              <input id="inp-w2" type="number" step="0.01" min="0.1" max="2000" placeholder="I don't know">
+              <button id="clr-w2" type="button" class="btn-mini">I don't know</button>
             </div>
           </div>
-        </div>
-
-        <div class="panel">
-          <h2>Stated Geometric Assumptions</h2>
-          <ul id="assumptions-list" class="assumptions-list"></ul>
         </div>
       </section>
 
-      <!-- Right Column: Outcomes, Guided Measurement, Blueprint/3D/AR, Replay -->
-      <section>
-        <div class="results-grid">
+      <!-- Right Column: Separate Results + Single Next Action + Labeled 2D Diagram -->
+      <section id="workspace-right" class="workspace-col">
+        <div id="results-section" class="results-grid">
+          <article id="card-turn" class="result-card result-turn-primary">
+            <div class="result-head">
+              <strong>90° Turn Result</strong>
+              <span id="decision-pill-turn" class="outcome-pill unresolved">INSUFFICIENT INFO</span>
+            </div>
+            <p id="decision-headline-turn" class="result-sentence" style="font-size:16px;font-weight:800;margin-bottom:6px;">Insufficient information</p>
+            <div class="next-action-callout">
+              <span class="next-action-label">Next action</span>
+              <p id="decision-next-action-turn" class="next-action-text"></p>
+            </div>
+            <p id="decision-explanation-turn" class="result-reason" style="margin-top:6px;"></p>
+
+            <details class="proof-details" style="margin-top:8px;">
+              <summary>Detailed geometry proof &amp; stated assumptions</summary>
+              <div style="padding-top:6px;font-size:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+                  <strong>Nominal Midpoint Geometry Verdict:</strong>
+                  <span id="badge-turn" class="outcome-pill">UNRESOLVED</span>
+                </div>
+                <p id="sentence-turn" class="result-sentence" style="font-size:12px;margin:2px 0;"></p>
+                <p id="reason-turn" class="result-reason" style="font-size:11.5px;margin:2px 0;"></p>
+                <p id="decision-scope-turn" class="muted" style="font-size:11px;margin:4px 0 6px;"></p>
+                <ul id="assumptions-list" class="assumptions-list"></ul>
+              </div>
+            </details>
+          </article>
+
           <article id="card-doorway" class="result-card">
             <div class="result-head">
-              <strong>A. Documented Doorway Check</strong>
+              <strong>Doorway Check</strong>
               <span id="badge-doorway" class="outcome-pill">UNRESOLVED</span>
             </div>
             <p id="sentence-doorway" class="result-sentence"></p>
             <p id="reason-doorway" class="result-reason"></p>
           </article>
-
-          <article id="card-turn" class="result-card">
-            <div class="result-head">
-              <strong>B. Complete Modeled Turn Decision</strong>
-              <span id="decision-pill-turn" class="outcome-pill unresolved">INSUFFICIENT INFO</span>
-            </div>
-            <p id="decision-headline-turn" class="result-sentence" style="font-size:15px;font-weight:800;margin-bottom:4px;">Insufficient information</p>
-            <p id="decision-explanation-turn" class="result-reason" style="margin-bottom:4px;"></p>
-            <p id="decision-next-action-turn" style="font-size:12px;font-weight:700;color:#1e3a8a;margin:0 0 6px;"></p>
-            <div style="border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:6px;font-size:11.5px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:2px;">
-                <strong>Midpoint Geometry Verdict (Supporting Detail):</strong>
-                <span id="badge-turn" class="outcome-pill">UNRESOLVED</span>
-              </div>
-              <p id="sentence-turn" class="result-sentence" style="font-size:12px;margin:2px 0;"></p>
-              <p id="reason-turn" class="result-reason" style="font-size:11.5px;margin:2px 0;"></p>
-              <p id="decision-scope-turn" class="muted" style="font-size:11px;margin:4px 0 0;"></p>
-            </div>
-          </article>
         </div>
 
         <div id="measure-guidance-box" class="measure-box" hidden>
-          <div class="measure-title">Show Me What to Measure — Highlighted Endpoints A ↔ B</div>
+          <div class="measure-title">What to Measure Next — Highlighted Endpoints A ↔ B</div>
           <p id="measure-headline"></p>
           <p id="measure-why" class="muted"></p>
           <div id="guided-input-row" class="guided-row">
             <label id="guided-label" for="guided-input" style="font-size:12px;font-weight:700;">Enter value (in):</label>
-            <input id="guided-input" type="number" step="0.01" min="1" max="600" placeholder="Enter inches">
+            <input id="guided-input" type="number" step="0.01" min="0.1" max="2000" placeholder="Enter value">
             <button id="btn-apply-guided" type="button" class="btn primary">Apply Measurement</button>
-            <button id="btn-open-example-ar" type="button" class="btn teal">Open Labeled Example (AR Frame — No Camera)</button>
+            <button id="btn-open-example-ar" type="button" class="btn teal">Open Labeled Example (No Camera)</button>
           </div>
         </div>
 
-        <div id="observation-status-box" class="panel" style="padding:10px 14px;margin-bottom:12px;background:#f8fafc;">
-          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;">
-            <strong style="font-size:13px;color:#0f172a;">Required Clearance vs. Observed Wall (W2)</strong>
-            <span id="observation-source-pill" class="outcome-pill unresolved">NOT OBSERVED</span>
-          </div>
-          <div id="observation-compare-lines" style="font-size:12.5px;margin-top:6px;line-height:1.45;">
-            <div><strong>Required clearance (solver-derived):</strong> <span id="obs-req-text">—</span></div>
-            <div><strong>Observed opposing wall:</strong> <span id="obs-wall-text">Not observed (Unknown — click opposing tabletop wall in AR or enter ruler span)</span></div>
-            <div id="obs-uncertainty-caution" hidden style="margin-top:4px;padding:5px 8px;background:#fef3c7;border-left:3px solid #d97706;color:#78350f;font-weight:600;"></div>
-            <div id="example-wall-comparison" hidden style="margin-top:6px;padding:6px 8px;background:#eff6ff;border-left:3px solid #2563eb;color:#1e3a8a;font-size:12px;"></div>
-          </div>
-          <div id="ruler-scale-row" class="guided-row" style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;">
-            <label for="scale-ratio-select" style="font-size:12px;font-weight:700;">Tabletop Scale:</label>
-            <select id="scale-ratio-select" aria-label="Tabletop model scale ratio" style="width:auto;padding:4px 8px;">
-              <option value="12" selected>1:12 (1" ruler = 12" modeled; 3.00" marker = 36")</option>
-              <option value="10">1:10 (1" ruler = 10" modeled; 3.60" marker = 36")</option>
-              <option value="16">1:16 (1" ruler = 16" modeled; 2.25" marker = 36")</option>
-            </select>
-            <label for="ruler-input" style="font-size:12px;font-weight:700;">Ruler Span:</label>
-            <input id="ruler-input" type="number" step="0.01" min="0.1" max="200" placeholder="e.g. 4.00" style="max-width:96px;">
-            <select id="ruler-unit" aria-label="Ruler unit" style="width:auto;padding:4px 8px;">
-              <option value="in" selected>in (tabletop)</option>
-              <option value="cm">cm (tabletop)</option>
-            </select>
-            <button id="btn-apply-ruler" type="button" class="btn">Apply Ruler Span</button>
-            <span id="scale-equivalence-note" class="muted" style="font-size:11.5px;">Scale equivalent will appear here.</span>
-          </div>
-        </div>
-
-        <div class="panel">
+        <div id="viewer-panel" class="panel">
           <div class="viewer-tabs">
             <div class="tab-group">
-              <button id="tab-2d" type="button" class="btn active">2D Engineering Blueprint</button>
-              <button id="tab-3d" type="button" class="btn">Desktop 3D Tabletop</button>
-              <button id="tab-ar" type="button" class="btn">Marker-Anchored Tabletop AR</button>
+              <button id="tab-2d" type="button" class="btn active">2D Labeled Floor Plan</button>
+              <button id="tab-3d" type="button" class="btn">3D Preview</button>
+              <button id="tab-ar" type="button" class="btn">AR Marker View</button>
             </div>
             <span id="swept-badge" class="swept-badge" hidden></span>
           </div>
@@ -224,9 +239,9 @@
                   <button id="btn-start-ar" type="button" class="btn primary">Start Camera Marker Tracking</button>
                   <button id="btn-stop-ar" type="button" class="btn">Stop Camera / Clear Frame</button>
                   <span id="ar-tracking-pill" class="outcome-pill unresolved">UNREGISTERED / IDLE</span>
-                  <span id="ar-status">Point a live camera at a printed PivotProof-T03 marker or load the labeled synthetic example frame (47.04&quot; fixed test wall — no webcam required).</span>
+                  <span id="ar-status">Point a live camera at a printed marker or load the labeled synthetic example frame (47.04&quot; fixed test wall — no webcam required).</span>
                 </div>
-                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;font-size:12px;">
+                <div id="example-ar-controls" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px;background:#fffbeb;border:1px solid #fcd34d;border-radius:6px;font-size:12px;">
                   <strong style="color:#92400e;">Example Fixed-Wall Controls (Synthetic 47.04&quot; Tabletop Wall, No Camera Needed):</strong>
                   <button id="btn-example-ar-pick" type="button" class="btn-mini">Sample 1: Mark Fixed Wall on Example Frame</button>
                   <button id="btn-example-ruler-refined" type="button" class="btn-mini">Sample 2: Apply Example Ruler Refinement (1:12)</button>
@@ -234,11 +249,11 @@
                   <div id="example-reading-readout" style="width:100%;font-weight:600;color:#1e293b;" hidden></div>
                 </div>
                 <details style="background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;">
-                  <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#0f172a;">Printable PivotProof-T03 Fiducial Marker &amp; Scale Reference (z=0 Tabletop Plane)</summary>
+                  <summary style="cursor:pointer;font-size:12px;font-weight:700;color:#0f172a;">Printable Tabletop Fiducial Marker &amp; Scale Reference (z=0 Tabletop Plane)</summary>
                   <div style="display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap;">
                     <div id="marker-preview-slot" style="border:1px solid #94a3b8;padding:4px;background:#fff;"></div>
                     <div style="font-size:12px;max-width:460px;">
-                      <p style="margin:0 0 6px;">Print <strong>PivotProof-T03</strong> flat at <code>3.00" × 3.00"</code> (<code>7.62 × 7.62 cm</code>) for <strong>1:12</strong> tabletop scale (represents <code>36" × 36"</code> at tabletop coordinates <code>[-36..0, 5..41, z=0]</code>). Place beside the corridor turn facing up with the solid dark L-corner at Top-Left.</p>
+                      <p style="margin:0 0 6px;">Print flat at <code>3.00&quot; × 3.00&quot;</code> (<code>7.62 × 7.62 cm</code>) for <strong>1:12</strong> tabletop scale (represents <code>36&quot; × 36&quot;</code> at tabletop coordinates <code>[-36..0, 5..41, z=0]</code>).</p>
                       <button id="btn-download-marker" type="button" class="btn-mini">Download Marker SVG</button>
                     </div>
                   </div>
@@ -250,9 +265,10 @@
             <svg id="blueprint-svg" role="img" aria-label="2D rigid-case corridor and doorway clearance blueprint"></svg>
           </div>
 
-          <div class="replay-bar">
+          <div class="replay-bar" id="replay-bar">
             <button id="btn-play" type="button" class="btn primary" disabled>Play Replay</button>
             <button id="btn-reset-replay" type="button" class="btn" disabled>Reset</button>
+            <span id="replay-estimate-pill" class="outcome-pill unresolved" hidden>Estimate preview only — not route approval</span>
             <input id="replay-scrubber" type="range" min="0" max="100" value="0" disabled aria-label="Path replay scrubber">
             <select id="replay-speed" aria-label="Replay speed">
               <option value="0.5">0.5× Speed</option>
@@ -262,83 +278,152 @@
             <span id="pose-readout" class="muted">Static view</span>
           </div>
         </div>
+
+        <div id="observation-status-box" class="panel" style="padding:10px 14px;background:#f8fafc;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;">
+            <strong style="font-size:13px;color:#0f172a;">Required Clearance vs. Measured Hallway After Turn (H2)</strong>
+            <span id="observation-source-pill" class="outcome-pill unresolved">NOT OBSERVED</span>
+          </div>
+          <div id="observation-compare-lines" style="font-size:12.5px;margin-top:6px;line-height:1.45;">
+            <div><strong>Required clearance (solver-derived):</strong> <span id="obs-req-text">—</span></div>
+            <div><strong>Measured opposing wall:</strong> <span id="obs-wall-text">Not observed (Unknown — enter measurement or mark opposing tabletop wall)</span></div>
+            <div id="obs-uncertainty-caution" hidden style="margin-top:4px;padding:5px 8px;background:#fef3c7;border-left:3px solid #d97706;color:#78350f;font-weight:600;"></div>
+            <div id="example-wall-comparison" hidden style="margin-top:6px;padding:6px 8px;background:#eff6ff;border-left:3px solid #2563eb;color:#1e3a8a;font-size:12px;"></div>
+          </div>
+          <div id="ruler-scale-row" class="guided-row" style="margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;">
+            <label for="scale-ratio-select" style="font-size:12px;font-weight:700;">Tabletop Scale:</label>
+            <select id="scale-ratio-select" aria-label="Tabletop model scale ratio" style="width:auto;padding:4px 8px;">
+              <option value="12" selected>1:12 (1" ruler = 12" modeled)</option>
+              <option value="10">1:10 (1" ruler = 10" modeled)</option>
+              <option value="16">1:16 (1" ruler = 16" modeled)</option>
+            </select>
+            <label for="ruler-input" style="font-size:12px;font-weight:700;">Ruler Span:</label>
+            <input id="ruler-input" type="number" step="0.01" min="0.1" max="200" placeholder="e.g. 4.00" style="max-width:96px;">
+            <select id="ruler-unit" aria-label="Ruler unit" style="width:auto;padding:4px 8px;">
+              <option value="in" selected>in (tabletop)</option>
+              <option value="cm">cm (tabletop)</option>
+            </select>
+            <button id="btn-apply-ruler" type="button" class="btn">Apply Ruler Span</button>
+            <span id="scale-equivalence-note" class="muted" style="font-size:11.5px;">Scale equivalent will appear here.</span>
+          </div>
+        </div>
       </section>
     </div>
 
-    <!-- Fact Provenance Ledger & Peer Execution Evidence -->
-    <section class="panel">
-      <h2>3. Publisher Provenance Ledger &amp; Browser Peer Execution Evidence</h2>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Route Fact</th>
-            <th>Current Value</th>
-            <th>Supplying Publisher / Source</th>
-            <th>Verification / Provenance Detail</th>
-          </tr>
-        </thead>
-        <tbody id="provenance-rows"></tbody>
-      </table>
+    <!-- Progressive Disclosure: Technical Controls, Protocol, External Supplier & Provenance -->
+    <details id="technical-details" class="panel technical-disclosure">
+      <summary class="technical-summary">
+        <span>Technical details</span>
+        <span class="muted" style="font-weight:500;font-size:12.5px;">External Supplier Contract · Tolerance Settings · Provenance Ledger · Cognizant Agent Runtime · Baseline Matrix</span>
+      </summary>
+      <div class="technical-body">
+        <div class="results-grid" style="margin-top:12px;">
+          <section class="panel" style="margin-bottom:0;background:#f8fafc;">
+            <h3>External Case Supplier Publisher (<code>pivotproof-case-supplier/v1</code>)</h3>
+            <div class="field">
+              <label for="external-supplier-url">External Supplier Network URL</label>
+              <div class="field-row" style="margin-bottom:6px;">
+                <input id="external-supplier-url" type="url" placeholder="https://supplier.example/network" value="">
+                <button id="btn-connect-supplier" type="button" class="btn primary" style="padding:6px 10px;font-size:12px;white-space:nowrap;">Connect &amp; Fetch</button>
+              </div>
+              <div class="field-row" style="flex-wrap:wrap;gap:6px;">
+                <button id="btn-use-orbus" type="button" class="btn-mini">Use Default Orbus Peer</button>
+                <button id="btn-fill-pelican" type="button" class="btn-mini">Fill Demo 3rd Publisher</button>
+              </div>
+            </div>
+          </section>
 
-      <h3>Live Cognizant Protocol &amp; Peer Consent Trace</h3>
-      <ul id="peer-trace-list" class="trace-list"></ul>
-    </section>
+          <section class="panel" style="margin-bottom:0;background:#f8fafc;">
+            <h3>Clearance Tolerances (Internal Geometry Engine)</h3>
+            <div class="results-grid" style="margin-bottom:0;">
+              <div class="field">
+                <label for="tol-side">Wall Tolerance / Side (in)</label>
+                <input id="tol-side" type="number" step="0.1" min="0" max="12" value="0.5">
+              </div>
+              <div class="field">
+                <label for="tol-top">Header Tolerance (in)</label>
+                <input id="tol-top" type="number" step="0.1" min="0" max="12" value="0.5">
+              </div>
+            </div>
+          </section>
+        </div>
 
-    <!-- Cognizant Open Agentic Web Runtime Section -->
-    <section class="panel" id="assistant">
-      <h2>4. Cognizant Open Agentic Web Coordinator (Browser Runtime)</h2>
-      <p id="assistant-status" class="muted" style="font-size:13px;margin:0 0 6px;">Booting Cognizant runtime…</p>
-      <div id="inference-mode-banner" class="scenario-banner real" style="margin-bottom:10px;font-size:12px;">
-        Inference Mode: Deterministic Local Router (no neural LLM inference)
+        <section class="panel" style="margin-top:14px;">
+          <h2>Publisher Provenance Ledger &amp; Browser Peer Execution Evidence</h2>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Route Fact</th>
+                  <th>Current Value</th>
+                  <th>Supplying Publisher / Source</th>
+                  <th>Verification / Provenance Detail</th>
+                </tr>
+              </thead>
+              <tbody id="provenance-rows"></tbody>
+            </table>
+          </div>
+          <h3>Live Cognizant Protocol &amp; Peer Consent Trace</h3>
+          <ul id="peer-trace-list" class="trace-list"></ul>
+        </section>
+
+        <section class="panel" id="assistant">
+          <h2>Cognizant Open Agentic Web Coordinator (Browser Runtime)</h2>
+          <p id="assistant-status" class="muted" style="font-size:13px;margin:0 0 6px;">Booting Cognizant runtime…</p>
+          <div id="inference-mode-banner" class="scenario-banner real" style="margin-bottom:10px;font-size:12px;">
+            Inference Mode: Deterministic Local Router (no neural LLM inference)
+          </div>
+          <div id="agent-app" class="ns-composed-app">
+            <div data-ns-slot="header"></div>
+            <div data-ns-slot="chat"></div>
+            <div data-ns-slot="agents"></div>
+            <div data-ns-slot="settings"></div>
+          </div>
+        </section>
+
+        <section class="panel" id="baseline-panel" style="margin-bottom:0;">
+          <h2>Baseline Comparison &amp; Spatial Premise Assessment</h2>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Approach / Tool</th>
+                  <th>What Was Tested</th>
+                  <th>Strength (What It Handles Well)</th>
+                  <th>Limitation vs. This Prototype</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Retailer Measurement Guide</strong><br><span class="muted">Room &amp; Board (<a href="https://www.roomandboard.com/customer-service/measuring-for-delivery" target="_blank" rel="noopener">Guide</a> / <a href="https://www.roomandboard.com/images/pdf/Fit_Guide.pdf" target="_blank" rel="noopener">Fit_Guide.pdf</a>)</span></td>
+                  <td>Inspected published step-by-step doorway, hallway, entry clearance, elevator, and Fit Call guide.</td>
+                  <td>Clear visual checklist reminding coordinators where to measure (doorjamb width/height, trim, handrails, diagonal elevator clearance).</td>
+                  <td>Static PDF/checklist only: performs no rigid-body turn math and cannot pinpoint which single missing dimension controls pass/fail.</td>
+                </tr>
+                <tr>
+                  <td><strong>Existing Route Simulator</strong><br><span class="muted">ItemFits (<a href="https://itemfits.com/fit/hallway" target="_blank" rel="noopener">Hallway</a> &amp; <a href="https://itemfits.com/fit/door" target="_blank" rel="noopener">Doorway</a> Fit Calculators)</span></td>
+                  <td>Tested Orbus OCF (51"×39"×24") against 114"×92" doorway and 90° hallway turn scenarios.</td>
+                  <td>Fast numeric doorway &amp; 90° corner pass/fail calculator when all dimensions are already known.</td>
+                  <td>Requires all hallway widths upfront (cannot preserve unknowns or highlight physical endpoints A↔B) and lacks continuous swept-pose replay.</td>
+                </tr>
+                <tr>
+                  <td><strong>Labeled 2D Floor Plan (Same-Task Baseline)</strong><br><span class="muted">Identical layout, labels &amp; span converter</span></td>
+                  <td>Compared the same wall-face identification task side-by-side with AR using identical numbers, wording, and A↔B endpoints.</td>
+                  <td>Always readable (including when camera tracking is unavailable or lost), zero calibration drift, and shows matching labels.</td>
+                  <td>No live physical-tabletop camera overlay. Physical camera tracking and human participant trials remain unverified pending hardware testing.</td>
+                </tr>
+                <tr>
+                  <td><strong>This Prototype (Coordinator + Example AR)</strong><br><span class="muted">PivotProof Bulky-Route Planner</span></td>
+                  <td>Verified custom cm/in workflow, Orbus + historical ACC 2023 records, unfamiliar 3rd publisher portability, and synthetic planar registration.</td>
+                  <td>Lossless cm/in switching, blank custom delivery isolation, separated doorway/turn verdicts, single next action, and continuous conservative swept verification.</td>
+                  <td>Live webcam/headset marker tracking and human participant trials remain pending physical hardware testing.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
-      <div id="agent-app" class="ns-composed-app">
-        <div data-ns-slot="header"></div>
-        <div data-ns-slot="chat"></div>
-        <div data-ns-slot="agents"></div>
-        <div data-ns-slot="settings"></div>
-      </div>
-    </section>
-
-    <!-- Baseline Comparison Matrix -->
-    <section class="panel" id="baseline-panel">
-      <h2>5. Baseline Comparison &amp; Spatial Premise Assessment</h2>
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Approach / Tool</th>
-            <th>What Was Tested</th>
-            <th>Strength (What It Handles Well)</th>
-            <th>Limitation vs. This Prototype</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td><strong>Retailer Measurement Guide</strong><br><span class="muted">Room &amp; Board (<a href="https://www.roomandboard.com/customer-service/measuring-for-delivery" target="_blank" rel="noopener">Guide</a> / <a href="https://www.roomandboard.com/images/pdf/Fit_Guide.pdf" target="_blank" rel="noopener">Fit_Guide.pdf</a>)</span></td>
-            <td>Inspected published step-by-step doorway, hallway, entry clearance, elevator, and Fit Call guide.</td>
-            <td>Clear visual checklist reminding coordinators where to measure (doorjamb width/height, trim, handrails, diagonal elevator clearance) and printable floor-grid planning.</td>
-            <td>Static PDF/checklist only: performs no rigid-body turn math, cannot verify a 51"×39"×24" OCF case against a 9'6"×7'8" doorway or 90° turn, and cannot pinpoint which single missing dimension controls pass/fail.</td>
-          </tr>
-          <tr>
-            <td><strong>Existing Route Simulator</strong><br><span class="muted">ItemFits (<a href="https://itemfits.com/fit/hallway" target="_blank" rel="noopener">Hallway</a> &amp; <a href="https://itemfits.com/fit/door" target="_blank" rel="noopener">Doorway</a> Fit Calculators)</span></td>
-            <td>Tested Orbus OCF (51"×39"×24") against 114"×92" doorway and 90° hallway turn scenarios.</td>
-            <td>Fast numeric doorway &amp; 90° corner pass/fail calculator with multi-orientation checks and clear margin readouts when all dimensions are already known.</td>
-            <td>Requires all hallway widths upfront (errors/blocks on missing widths instead of preserving unknowns or highlighting physical endpoints A↔B), has no publisher provenance/consent tracking, and provides no continuous swept-pose replay.</td>
-          </tr>
-          <tr>
-            <td><strong>Labeled 2D Architectural Diagram (Same-Task Baseline)</strong><br><span class="muted">Identical W1=46", W2=Unknown layout, A↔B wall-face task &amp; ruler scale converter</span></td>
-            <td>Compared the same wall-face identification task side-by-side with AR using identical numbers, wording, and A↔B endpoints. Primary usability metric: first-attempt identification of both opposing wall faces defining W2.</td>
-            <td>Always readable (including when camera tracking is lost, ambiguous, or unavailable), zero calibration drift, and shows the same exact opposing wall faces and scale ruler input.</td>
-            <td>No live physical-tabletop camera overlay. <strong>Human usability evidence:</strong> completion time and wrong-span selections were not fabricated because no live human participant trial or physical camera marker session was run locally.</td>
-          </tr>
-          <tr>
-            <td><strong>This Prototype (AR + 2D Co-Registered)</strong><br><span class="muted">PivotProof Bulky-Route Planner</span></td>
-            <td>Verified Orbus + historical ACC 2023 records, unfamiliar 3rd publisher portability, and repeatable T03 synthetic pose registration (straight, rotated, oblique, loss, decoy rejection, reacquisition) plus persistent 2D fallback.</td>
-            <td>Uses 4-corner planar homography on z=0 (no center-fallback drawing on tracking loss or ambiguity), converts tabletop ruler units cleanly to modeled inches, and keeps the labeled 2D blueprint visible throughout.</td>
-            <td>Registration accuracy is scoped strictly to the z=0 tabletop plane. <strong>Pending physical check:</strong> live webcam/headset marker tracking and human participant first-attempt trials remain unverified until physical hardware testing.</td>
-          </tr>
-        </tbody>
-      </table>
-    </section>
+    </details>
   </main>
 
   <script type="module" src="./app.js"></script>

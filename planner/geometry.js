@@ -62,6 +62,33 @@ export function formatInches(inches) {
   return inStr;
 }
 
+export const CM_PER_INCH = 2.54;
+
+export function inchesToCm(inches) {
+  if (inches === null || inches === undefined || Number.isNaN(inches)) return null;
+  return Number(inches) * CM_PER_INCH;
+}
+
+export function cmToInches(cm) {
+  if (cm === null || cm === undefined || Number.isNaN(cm)) return null;
+  return Number(cm) / CM_PER_INCH;
+}
+
+export function formatLengthInUnit(inches, unit = "in", exactDisplayNum = null) {
+  if (inches === null || inches === undefined || Number.isNaN(inches)) {
+    return "Unknown";
+  }
+  if (unit === "cm") {
+    const cmVal = exactDisplayNum != null ? Number(exactDisplayNum) : inchesToCm(inches);
+    const cmStr = Number.isInteger(cmVal)
+      ? `${cmVal} cm`
+      : `${cmVal.toFixed(2).replace(/\.?0+$/, "")} cm`;
+    return cmStr;
+  }
+  const inVal = exactDisplayNum != null ? Number(exactDisplayNum) : Number(inches);
+  return formatInches(inVal);
+}
+
 /**
  * Parse a finite JavaScript number into an exact base-10 scaled integer (digits * 10^exp).
  */
@@ -1887,8 +1914,8 @@ export function evaluateMeasurementDecision({ scenario, evaluation, w2Meta = nul
           code: "REMEASURE",
           pill: "REMEASURE",
           pillClass: "unresolved",
-          headline: "Remeasure this span",
-          explanation: `${domainExplanation} Midpoint path replay remains available as supporting detail.`,
+          headline: "Measure this width again",
+          explanation: `${domainExplanation} A preview at estimated width shows only the nominal estimate and never approves the full measurement range.`,
           nextAction:
             "Measure between the two indicated wall faces (Endpoint A at x = 0 and the opposite Leg-2 wall face) with narrower uncertainty inside the supported 1\"–600\" domain.",
           midpointOutcome: midOut,
@@ -2001,8 +2028,8 @@ export function evaluateMeasurementDecision({ scenario, evaluation, w2Meta = nul
 
     const midReplayNote =
       midOut === OUTCOME.DEMONSTRATED
-        ? " Midpoint path replay remains available as supporting detail."
-        : " No verified midpoint path is available for replay.";
+        ? " Preview at estimated width is available as supporting detail only and does not approve the full measurement range."
+        : " No verified midpoint path is available for preview.";
     const boundsDesc =
       reqNec != null && reqSuff != null
         ? ` Analytical corner-lock lower bound is ${formatInches(reqNec)}; planner-verified sufficient width is ${formatInches(reqSuff)}.`
@@ -2012,7 +2039,7 @@ export function evaluateMeasurementDecision({ scenario, evaluation, w2Meta = nul
       code: "REMEASURE",
       pill: "REMEASURE",
       pillClass: "unresolved",
-      headline: "Remeasure this span",
+      headline: "Measure this width again",
       explanation: `${splitHeadlineDetail}${midReplayNote}${boundsDesc}`,
       nextAction:
         "Measure directly between the two indicated wall faces (Endpoint A at inner corner wall x = 0 and Endpoint W at the opposite Leg-2 wall face) and enter the reading.",

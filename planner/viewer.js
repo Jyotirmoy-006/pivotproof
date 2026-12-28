@@ -2,6 +2,7 @@ import {
   buildCorridorObstacles,
   DEFAULT_LAYOUT_CONSTANTS,
   formatInches,
+  formatLengthInUnit,
   poseClearance,
   rectCorners,
 } from "./geometry.js";
@@ -60,10 +61,17 @@ export function interpolatePoseAt(poses, t) {
 /**
  * Render the interactive 2D Engineering Blueprint SVG.
  */
-export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
+export function renderBlueprintSvg(svg, bundle, replayProgress = 0, highlightField = null) {
   while (svg.firstChild) svg.removeChild(svg.firstChild);
 
   const { doorway, corridor, evaluation, tolerances } = bundle;
+  const unit = bundle.unitSystem || "in";
+  const raw = bundle.rawInputs || {};
+  const fmtDisp = (inVal, rawKey) => {
+    if (inVal == null) return "Unknown";
+    const r = rawKey ? raw[rawKey] : null;
+    return formatLengthInUnit(inVal, unit, r?.unit === unit ? r.num : null);
+  };
   const caseDims = evaluation.caseDims;
   const legLen = DEFAULT_LAYOUT_CONSTANTS.legLengthIn;
   const doorOffset = DEFAULT_LAYOUT_CONSTANTS.doorOffsetFromCornerIn;
@@ -71,6 +79,7 @@ export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
 
   const w1Missing = corridor.approachWidthIn == null;
   const w2Missing = corridor.afterWidthIn == null;
+  const activeSpan = highlightField || evaluation.measurementGuidance?.primaryField || null;
   const w1 = corridor.approachWidthIn ?? Math.max(evaluation.measurementGuidance?.thresholdIn ?? 60, 60);
   const w2 = corridor.afterWidthIn ?? Math.max(evaluation.measurementGuidance?.thresholdIn ?? 60, 60);
 
@@ -174,14 +183,15 @@ export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
   const doorSpan = doorway.widthIn != null ? Math.min(doorway.widthIn, w1) : w1;
   const doorY0 = (w1 - doorSpan) / 2;
   const doorY1 = doorY0 + doorSpan;
+  const doorHighlighted = activeSpan === "doorWidthIn" || activeSpan === "doorHeightIn" || doorway.widthIn == null || doorway.heightIn == null;
   svg.appendChild(
     svgEl("line", {
       x1: doorCenterX,
       y1: -doorY0,
       x2: doorCenterX,
       y2: -doorY1,
-      stroke: doorway.widthIn == null ? "#d97706" : "#0284c7",
-      "stroke-width": 1.6,
+      stroke: doorHighlighted ? "#d97706" : "#0284c7",
+      "stroke-width": doorHighlighted ? 2.4 : 1.6,
       "stroke-dasharray": "4 3",
     })
   );
@@ -190,43 +200,62 @@ export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
       "text",
       {
         x: doorCenterX,
-        y: -w1 - 15,
-        fill: "#0369a1",
-        "font-size": 7,
+        y: -w1 - 18,
+        fill: doorHighlighted ? "#b45309" : "#0369a1",
+        "font-size": 6.6,
         "font-weight": "700",
         "text-anchor": "middle",
       },
-      `Doorway: ${formatInches(doorway.widthIn)} × ${formatInches(doorway.heightIn)}`
+      `[D-W] Doorway: ${fmtDisp(doorway.widthIn, "doorWidthIn")} × [D-H] ${fmtDisp(doorway.heightIn, "doorHeightIn")}`
     )
   );
 
-  // Corridor width labels
+  // Corridor width labels matched to form fields [H1] and [H2]
+  const h1Highlighted = activeSpan === "approachWidthIn" || w1Missing;
   svg.appendChild(
     svgEl(
       "text",
       {
-        x: -legLen + 6,
-        y: -w1 - 5,
-        fill: w1Missing ? "#b45309" : "#334155",
-        "font-size": 7,
+        x: -legLen + 4,
+        y: -w1 - 6,
+        fill: h1Highlighted ? "#b45309" : "#334155",
+        "font-size": 6.8,
         "font-weight": "700",
         "text-anchor": "start",
       },
-      `W1 (Approach): ${w1Missing ? "UNKNOWN" : formatInches(corridor.approachWidthIn)}`
+      `[H1] Hallway before turn: ${w1Missing ? "UNKNOWN" : fmtDisp(corridor.approachWidthIn, "approachWidthIn")}`
     )
   );
+  // Show [H1] span bracket when highlighted or missing
+  if (h1Highlighted) {
+    const bx = -legLen + 22;
+    svg.appendChild(
+      svgEl("line", {
+        x1: bx,
+        y1: 0,
+        x2: bx,
+        y2: -w1,
+        stroke: "#d97706",
+        "stroke-width": 1.8,
+        "stroke-dasharray": "3 2",
+        "marker-start": "url(#measure-arrow)",
+        "marker-end": "url(#measure-arrow)",
+      })
+    );
+  }
+  const h2Highlighted = activeSpan === "afterWidthIn" || w2Missing;
   svg.appendChild(
     svgEl(
       "text",
       {
         x: w2 / 2,
         y: legLen + 11,
-        fill: w2Missing ? "#0284c7" : "#334155",
-        "font-size": 7.5,
+        fill: h2Highlighted ? "#0284c7" : "#334155",
+        "font-size": 7.0,
         "font-weight": "700",
         "text-anchor": "middle",
       },
-      `W2 (Turn): ${w2Missing ? "NOT OBSERVED" : formatInches(corridor.afterWidthIn)}`
+      `[H2] Hallway after turn: ${w2Missing ? "UNKNOWN" : fmtDisp(corridor.afterWidthIn, "afterWidthIn")}`
     )
   );
 
@@ -309,11 +338,11 @@ export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
           x: activePose.x,
           y: -activePose.y + 2.5,
           fill: "#0f172a",
-          "font-size": 6.5,
+          "font-size": 6.2,
           "font-weight": "700",
           "text-anchor": "middle",
         },
-        `${caseDims.lengthIn}"×${caseDims.widthIn}"`
+        `${fmtDisp(caseDims.lengthIn)}×${fmtDisp(caseDims.widthIn)}`
       )
     );
   }
@@ -370,10 +399,11 @@ export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
     const midX = (drawReqLine.a.x + drawReqLine.b.x) / 2;
     const midY = -reqY;
     const reqThresh = drawReqLine.thresholdIn ?? evaluation.measurementGuidance?.thresholdIn;
+    const spanCode = evaluation.measurementGuidance?.primaryField === "approachWidthIn" ? "[H1]" : "[H2]";
     const badgeText =
       reqThresh != null
-        ? `Required clearance >= ${formatInches(reqThresh)}${w2Missing ? " (not observed)" : ""}`
-        : "Required clearance A↔R";
+        ? `${spanCode} Need >= ${fmtDisp(reqThresh)}${w2Missing ? " (measure A↔B)" : ""}`
+        : `${spanCode} Span to measure A↔R`;
     g.appendChild(
       svgEl("rect", {
         x: midX - 76,
@@ -427,7 +457,7 @@ export function renderBlueprintSvg(svg, bundle, replayProgress = 0) {
       );
     }
     const midX = corridor.afterWidthIn / 2;
-    const obsText = `Observed wall: ${formatInches(corridor.afterWidthIn)}`;
+    const obsText = `[H2] Measured wall: ${fmtDisp(corridor.afterWidthIn, "afterWidthIn")}`;
     gObs.appendChild(svgEl("rect", { x: midX - 56, y: -obsY + 6, width: 112, height: 11, rx: 2, fill: obsColor }));
     gObs.appendChild(
       svgEl("text", { x: midX, y: -obsY + 13.5, fill: "#ffffff", "font-size": 5.8, "font-weight": "700", "text-anchor": "middle" }, obsText)

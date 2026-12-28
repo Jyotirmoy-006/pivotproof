@@ -1,8 +1,12 @@
 import {
+  CM_PER_INCH,
+  cmToInches,
   evaluateMeasurementDecision,
   evaluateRoute,
   formatBoundInches,
   formatInches,
+  formatLengthInUnit,
+  inchesToCm,
   OUTCOME,
   SUPPORTED_CORRIDOR_DOMAIN,
 } from "./geometry.js";
@@ -130,12 +134,66 @@ export const REAL_VENUE_RECORD = {
   },
 };
 
+export function createFreshCustomSnapshot() {
+  return {
+    scenarioMode: "custom-delivery",
+    scenarioLabel: "Check My Delivery — User-Provided Route & Case Check",
+    unitSystem: "in",
+    caseSourceMode: "supplier",
+    activeCaseId: "ocf",
+    customCase: {
+      id: "custom-user-case",
+      name: "My Custom Rigid Case",
+      recordType: "user-provided-custom-case",
+      isRealRecord: false,
+      isCustom: true,
+      sourceUrls: [],
+      publishedDate: "User-provided dimensions",
+      lengthIn: null,
+      widthIn: null,
+      heightIn: null,
+      weightLbs: null,
+    },
+    orientation: "flat-casters",
+    doorway: { widthIn: null, heightIn: null },
+    corridor: { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null },
+    observationMeta: { approachWidthIn: null, afterWidthIn: null },
+    rawInputs: {
+      customLength: null,
+      customWidth: null,
+      customHeight: null,
+      doorWidthIn: null,
+      doorHeightIn: null,
+      approachWidthIn: null,
+      afterWidthIn: null,
+    },
+    tolerances: { sideClearanceIn: 0.5, topClearanceIn: 0.5 },
+    provenance: {
+      caseDims: "Reference snapshot: Orbus OCF (51\"×39\"×24\"); choose a supplier case or enter custom dimensions.",
+      doorway: "Blank — enter your doorway clear width and height.",
+      approachWidthIn: "Blank — enter hallway width before the turn.",
+      afterWidthIn: "Blank — enter hallway width after the turn.",
+    },
+  };
+}
+
+function cloneSnapshot(obj) {
+  return JSON.parse(JSON.stringify(obj));
+}
+
 export class RoutePlannerApp {
   static listeners = new Set();
 
+  static _savedCustom = createFreshCustomSnapshot();
+
   static state = {
-    scenarioMode: "real-records", // "real-records" | "tabletop"
-    scenarioLabel: "Real Published Records (Orbus OCF + Historical Albany Capital Center 2023)",
+    workflowMode: "custom", // "custom" ("Check my delivery") | "example" ("Try an example")
+    scenarioMode: "custom-delivery", // "custom-delivery" | "real-records" | "tabletop"
+    scenarioLabel: "Check My Delivery — User-Provided Route & Case Check",
+    unitSystem: "in", // "in" | "cm"
+    caseSourceMode: "supplier", // "supplier" | "custom"
+    customCase: cloneSnapshot(createFreshCustomSnapshot().customCase),
+    rawInputs: cloneSnapshot(createFreshCustomSnapshot().rawInputs),
     supplierPeer: {
       mode: "default-orbus", // "default-orbus" | "external-link"
       url: DEPLOYMENT_CONFIG.supplierNetworkUrl,
@@ -148,8 +206,8 @@ export class RoutePlannerApp {
     activeCaseId: "ocf",
     orientation: "flat-casters", // "flat-casters" | "upright-edge"
     doorway: {
-      widthIn: 114,
-      heightIn: 92,
+      widthIn: null,
+      heightIn: null,
     },
     corridor: {
       approachWidthIn: null,
@@ -172,18 +230,38 @@ export class RoutePlannerApp {
       supplierError: null,
       venueError: null,
       supplierPublisher: "Orbus OCF Case Adapter (pending live Cognizant peer consent)",
-      venuePublisher: "Albany Capital Center Venue Adapter (Historical 2023 — pending live Cognizant peer consent)",
+      venuePublisher: "User-provided route measurements (or verify venue peer)",
       lastPeerSyncAt: null,
     },
     provenance: {
-      caseDims: "Reference snapshot: Orbus OCF (51\"×39\"×24\"); click Verify via Cognizant Peers for live peer execution.",
-      doorway: "Reference snapshot: Historical ACC 2023 Manual (9'6\"×7'8\" = 114\"×92\"); click Verify via Cognizant Peers.",
-      approachWidthIn: "Not published in ACC 2023 manual (Missing)",
-      afterWidthIn: "Not published in ACC 2023 manual (Missing)",
+      caseDims: "Reference snapshot: Orbus OCF (51\"×39\"×24\"); choose a supplier case or enter custom dimensions.",
+      doorway: "Blank — enter your doorway clear width and height.",
+      approachWidthIn: "Blank — enter hallway width before the turn.",
+      afterWidthIn: "Blank — enter hallway width after the turn.",
     },
     peerTraceEvents: [],
     version: 1,
   };
+
+  static _saveCustomSnapshot() {
+    if (RoutePlannerApp.state.workflowMode !== "custom") return;
+    const s = RoutePlannerApp.state;
+    RoutePlannerApp._savedCustom = {
+      scenarioMode: "custom-delivery",
+      scenarioLabel: s.scenarioLabel,
+      unitSystem: s.unitSystem,
+      caseSourceMode: s.caseSourceMode,
+      activeCaseId: s.activeCaseId,
+      customCase: cloneSnapshot(s.customCase),
+      orientation: s.orientation,
+      doorway: cloneSnapshot(s.doorway),
+      corridor: cloneSnapshot(s.corridor),
+      observationMeta: cloneSnapshot(s.observationMeta),
+      rawInputs: cloneSnapshot(s.rawInputs),
+      tolerances: cloneSnapshot(s.tolerances),
+      provenance: cloneSnapshot(s.provenance),
+    };
+  }
 
   static subscribe(fn) {
     RoutePlannerApp.listeners.add(fn);
@@ -201,22 +279,27 @@ export class RoutePlannerApp {
   }
 
   static getActiveCase() {
+    const s = RoutePlannerApp.state;
+    if (s.caseSourceMode === "custom") {
+      return s.customCase;
+    }
     if (
-      !RoutePlannerApp.state.peerStatus.supplierConsented ||
-      !RoutePlannerApp.state.cases.length ||
-      !RoutePlannerApp.state.activeCaseId
+      !s.peerStatus.supplierConsented ||
+      !s.cases.length ||
+      !s.activeCaseId
     ) {
       return null;
     }
     return (
-      RoutePlannerApp.state.cases.find((c) => c.id === RoutePlannerApp.state.activeCaseId) ||
-      RoutePlannerApp.state.cases[0]
+      s.cases.find((c) => c.id === s.activeCaseId) ||
+      s.cases[0]
     );
   }
 
   static getEvaluationBundle() {
     const s = RoutePlannerApp.state;
     const activeCase = RoutePlannerApp.getActiveCase();
+    const isCustomCase = s.caseSourceMode === "custom";
     const scenario = {
       caseSpec: activeCase,
       orientation: s.orientation,
@@ -224,7 +307,7 @@ export class RoutePlannerApp {
       corridor: s.corridor,
       tolerances: s.tolerances,
       peerStatus: {
-        supplierConsented: s.peerStatus.supplierConsented,
+        supplierConsented: isCustomCase ? true : s.peerStatus.supplierConsented,
         venueConsented: s.peerStatus.venueConsented,
       },
     };
@@ -257,8 +340,13 @@ export class RoutePlannerApp {
     getState() {
       const b = RoutePlannerApp.getEvaluationBundle();
       return {
+        workflowMode: b.workflowMode,
         scenarioMode: b.scenarioMode,
         scenarioLabel: b.scenarioLabel,
+        unitSystem: b.unitSystem,
+        caseSourceMode: b.caseSourceMode,
+        customCase: { ...b.customCase },
+        rawInputs: { ...b.rawInputs },
         supplierPeer: { ...b.supplierPeer },
         inferenceMode: { ...b.inferenceMode },
         activeCase: b.activeCase
@@ -266,6 +354,7 @@ export class RoutePlannerApp {
               id: b.activeCase.id,
               name: b.activeCase.name,
               isRealRecord: b.activeCase.isRealRecord,
+              isCustom: Boolean(b.activeCase.isCustom),
               lengthIn: b.activeCase.lengthIn ?? null,
               widthIn: b.activeCase.widthIn ?? null,
               heightIn: b.activeCase.heightIn ?? null,
@@ -304,18 +393,169 @@ export class RoutePlannerApp {
     },
 
     selectCase(caseId) {
-      const found = RoutePlannerApp.state.cases.find((c) => c.id === caseId);
+      const s = RoutePlannerApp.state;
+      if (caseId === "custom-user-case") {
+        s.caseSourceMode = "custom";
+        s.provenance.caseDims = `User-provided custom rigid case (${s.customCase.name}: ${s.customCase.lengthIn ?? "?"}"×${s.customCase.widthIn ?? "?"}"×${s.customCase.heightIn ?? "?"}")`;
+        s.version += 1;
+        RoutePlannerApp._saveCustomSnapshot();
+        RoutePlannerApp.notify();
+        return { ok: true, ...RoutePlannerApp.page.getState() };
+      }
+      const found = s.cases.find((c) => c.id === caseId);
       if (!found) {
         return { ok: false, reason: `Unknown case ID '${caseId}'.`, field: "caseId" };
       }
-      RoutePlannerApp.state.activeCaseId = found.id;
+      s.caseSourceMode = "supplier";
+      s.activeCaseId = found.id;
       const fmtD = (v) => (v == null ? "OMITTED" : `${v}"`);
-      if (RoutePlannerApp.state.peerStatus.supplierConsented) {
-        RoutePlannerApp.state.provenance.caseDims = `Selected case from ${RoutePlannerApp.state.supplierPeer.url}: ${found.name} (${fmtD(found.lengthIn)}×${fmtD(found.widthIn)}×${fmtD(found.heightIn)})`;
+      if (s.peerStatus.supplierConsented) {
+        s.provenance.caseDims = `Selected case from ${s.supplierPeer.url}: ${found.name} (${fmtD(found.lengthIn)}×${fmtD(found.widthIn)}×${fmtD(found.heightIn)})`;
       }
-      RoutePlannerApp.state.version += 1;
+      s.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    setUnitSystem(unit) {
+      if (!["in", "cm"].includes(unit)) {
+        return { ok: false, reason: `Unsupported unit '${unit}'. Expected 'in' or 'cm'.` };
+      }
+      RoutePlannerApp.state.unitSystem = unit;
+      RoutePlannerApp.state.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
+      RoutePlannerApp.notify();
+      return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    setCaseSourceMode(mode) {
+      if (!["supplier", "custom"].includes(mode)) {
+        return { ok: false, reason: `Unsupported case source mode '${mode}'.` };
+      }
+      const s = RoutePlannerApp.state;
+      s.caseSourceMode = mode;
+      if (mode === "custom") {
+        const c = s.customCase;
+        s.provenance.caseDims =
+          c.lengthIn != null && c.widthIn != null && c.heightIn != null
+            ? `User-provided custom case (${formatLengthInUnit(c.lengthIn, s.unitSystem, s.rawInputs.customLength?.unit === s.unitSystem ? s.rawInputs.customLength.num : null)} × ${formatLengthInUnit(c.widthIn, s.unitSystem, s.rawInputs.customWidth?.unit === s.unitSystem ? s.rawInputs.customWidth.num : null)} × ${formatLengthInUnit(c.heightIn, s.unitSystem, s.rawInputs.customHeight?.unit === s.unitSystem ? s.rawInputs.customHeight.num : null)})`
+            : "User-provided custom rigid case (incomplete dimensions — enter Length, Width, Height)";
+      } else {
+        const cur = s.cases.find((c) => c.id === s.activeCaseId) || s.cases[0];
+        if (cur) {
+          s.activeCaseId = cur.id;
+          const fmtD = (v) => (v == null ? "OMITTED" : `${v}"`);
+          s.provenance.caseDims = `Selected case from ${s.supplierPeer.url}: ${cur.name} (${fmtD(cur.lengthIn)}×${fmtD(cur.widthIn)}×${fmtD(cur.heightIn)})`;
+        }
+      }
+      s.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
+      RoutePlannerApp.notify();
+      return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    updateCustomCase({ length, width, height, lengthIn, widthIn, heightIn, unit, name } = {}) {
+      const s = RoutePlannerApp.state;
+      const activeUnit = unit || s.unitSystem || "in";
+      if (!["in", "cm"].includes(activeUnit)) {
+        return { ok: false, reason: `Unsupported unit '${activeUnit}'.` };
+      }
+      const parseDim = (displayVal, explicitInVal, rawKey, label) => {
+        const providedDisplay = displayVal !== undefined;
+        const providedIn = explicitInVal !== undefined;
+        if (!providedDisplay && !providedIn) return { skip: true };
+        const src = providedIn ? explicitInVal : displayVal;
+        if (src === null || src === "") return { inVal: null, raw: null };
+        const num = Number(src);
+        const asIn = providedIn ? num : activeUnit === "cm" ? cmToInches(num) : num;
+        if (!Number.isFinite(num) || asIn < 1 || asIn > 600) {
+          const minDisp = activeUnit === "cm" ? `${(1 * CM_PER_INCH).toFixed(2)} cm` : '1"';
+          const maxDisp = activeUnit === "cm" ? `${(600 * CM_PER_INCH).toFixed(0)} cm` : '600"';
+          return { error: `${label} must be between ${minDisp} and ${maxDisp} (or empty for Unknown).` };
+        }
+        return {
+          inVal: asIn,
+          raw: providedIn ? { num: asIn, unit: "in" } : { num, unit: activeUnit },
+          rawKey,
+        };
+      };
+
+      const dL = parseDim(length, lengthIn, "customLength", "Custom case length");
+      const dW = parseDim(width, widthIn, "customWidth", "Custom case width");
+      const dH = parseDim(height, heightIn, "customHeight", "Custom case height");
+      for (const d of [dL, dW, dH]) {
+        if (d.error) return { ok: false, reason: d.error };
+      }
+
+      s.caseSourceMode = "custom";
+      if (name != null && String(name).trim()) {
+        s.customCase.name = String(name).trim();
+      }
+      if (!dL.skip) {
+        s.customCase.lengthIn = dL.inVal;
+        s.rawInputs.customLength = dL.raw;
+      }
+      if (!dW.skip) {
+        s.customCase.widthIn = dW.inVal;
+        s.rawInputs.customWidth = dW.raw;
+      }
+      if (!dH.skip) {
+        s.customCase.heightIn = dH.inVal;
+        s.rawInputs.customHeight = dH.raw;
+      }
+      const c = s.customCase;
+      const fmtPart = (inVal, raw) =>
+        inVal == null ? "Unknown" : formatLengthInUnit(inVal, s.unitSystem, raw?.unit === s.unitSystem ? raw.num : null);
+      s.provenance.caseDims = `User-provided custom case (${fmtPart(c.lengthIn, s.rawInputs.customLength)} × ${fmtPart(c.widthIn, s.rawInputs.customWidth)} × ${fmtPart(c.heightIn, s.rawInputs.customHeight)})`;
+      s.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
+      RoutePlannerApp.notify();
+      return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    startMyDelivery({ fresh = false } = {}) {
+      if (fresh) {
+        RoutePlannerApp._savedCustom = createFreshCustomSnapshot();
+      }
+      const s = RoutePlannerApp.state;
+      const snap = cloneSnapshot(RoutePlannerApp._savedCustom);
+      s.workflowMode = "custom";
+      s.scenarioMode = "custom-delivery";
+      s.scenarioLabel = snap.scenarioLabel;
+      s.unitSystem = snap.unitSystem;
+      s.caseSourceMode = snap.caseSourceMode;
+      s.activeCaseId = snap.activeCaseId;
+      s.customCase = snap.customCase;
+      s.orientation = snap.orientation;
+      s.doorway = snap.doorway;
+      s.corridor = snap.corridor;
+      s.observationMeta = snap.observationMeta;
+      s.rawInputs = snap.rawInputs;
+      s.tolerances = snap.tolerances;
+      s.provenance = snap.provenance;
+      // Do not inherit example peer refusal/historical venue defaults into user's delivery
+      if (!s.cases.length && s.supplierPeer.mode === "default-orbus") {
+        s.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
+      }
+      s.peerStatus.venueConsented = true;
+      s.peerStatus.venueError = null;
+      if (s.caseSourceMode === "custom") {
+        s.peerStatus.supplierConsented = true;
+        s.peerStatus.supplierError = null;
+      }
+      s.version += 1;
+      RoutePlannerApp.notify();
+      return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    startExample(submode = "real-records") {
+      RoutePlannerApp._saveCustomSnapshot();
+      const s = RoutePlannerApp.state;
+      s.workflowMode = "example";
+      s.unitSystem = "in";
+      s.caseSourceMode = "supplier";
+      return RoutePlannerApp.page.setScenarioMode(submode);
     },
 
     setOrientation(orientation) {
@@ -324,6 +564,7 @@ export class RoutePlannerApp {
       }
       RoutePlannerApp.state.orientation = orientation;
       RoutePlannerApp.state.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
     },
@@ -344,40 +585,50 @@ export class RoutePlannerApp {
         RoutePlannerApp.state.tolerances.topClearanceIn = v;
       }
       RoutePlannerApp.state.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
     },
 
     setScenarioMode(mode) {
-      const hasExternal = RoutePlannerApp.state.supplierPeer.mode === "external-link";
+      RoutePlannerApp._saveCustomSnapshot();
+      const s = RoutePlannerApp.state;
+      const hasExternal = s.supplierPeer.mode === "external-link";
+      s.workflowMode = "example";
+      s.unitSystem = "in";
+      s.caseSourceMode = "supplier";
+      s.rawInputs = cloneSnapshot(createFreshCustomSnapshot().rawInputs);
       if (mode === "real-records") {
-        RoutePlannerApp.state.scenarioMode = "real-records";
-        RoutePlannerApp.state.scenarioLabel =
+        s.scenarioMode = "real-records";
+        s.scenarioLabel =
           "Real Published Records (Orbus OCF + Historical Albany Capital Center 2023)";
-        if (!hasExternal) RoutePlannerApp.state.activeCaseId = "ocf";
-        RoutePlannerApp.state.doorway = { widthIn: 114, heightIn: 92 };
-        RoutePlannerApp.state.corridor = { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null };
-        RoutePlannerApp.state.observationMeta = { approachWidthIn: null, afterWidthIn: null };
-        RoutePlannerApp.state.provenance.approachWidthIn = "Not published in ACC 2023 manual (Missing)";
-        RoutePlannerApp.state.provenance.afterWidthIn = "Not published in ACC 2023 manual (Missing)";
+        if (!hasExternal) s.activeCaseId = "ocf";
+        s.doorway = { widthIn: 114, heightIn: 92 };
+        s.corridor = { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null };
+        s.observationMeta = { approachWidthIn: null, afterWidthIn: null };
+        s.provenance.doorway =
+          "Reference snapshot: Historical ACC 2023 Manual (9'6\"×7'8\" = 114\"×92\"); verify via Cognizant peers.";
+        s.provenance.approachWidthIn = "Not published in ACC 2023 manual (Missing)";
+        s.provenance.afterWidthIn = "Not published in ACC 2023 manual (Missing)";
       } else if (mode === "tabletop") {
-        RoutePlannerApp.state.scenarioMode = "tabletop";
-        RoutePlannerApp.state.scenarioLabel =
-          "Tabletop Scenario (Test Geometry — Distinct from Published Venue Docs)";
+        s.scenarioMode = "tabletop";
+        s.scenarioLabel =
+          "Tabletop Example (Synthetic Test Geometry — Distinct from Your Delivery & Published Docs)";
         // Pre-fill a known approach corridor W1 = 46" and documented doorway, leaving W2 missing
         // so "show me what to measure" highlights the Required clearance line separately from any Observed wall!
-        RoutePlannerApp.state.doorway = { widthIn: 114, heightIn: 92 };
-        RoutePlannerApp.state.corridor = { approachWidthIn: 46, afterWidthIn: null, ceilingHeightIn: null };
-        RoutePlannerApp.state.observationMeta = {
+        s.doorway = { widthIn: 114, heightIn: 92 };
+        s.corridor = { approachWidthIn: 46, afterWidthIn: null, ceilingHeightIn: null };
+        s.observationMeta = {
           approachWidthIn: { sourceKind: "preset-test-geometry", sourceLabel: "Tabletop Preset Input", uncertaintyIn: 0 },
           afterWidthIn: null,
         };
-        RoutePlannerApp.state.provenance.approachWidthIn = "Tabletop Scenario Input (Test Geometry: 46\")";
-        RoutePlannerApp.state.provenance.afterWidthIn = "Missing in Tabletop Scenario (Prompting measurement)";
+        s.provenance.doorway = "Tabletop Example Doorway (114\" × 92\")";
+        s.provenance.approachWidthIn = "Tabletop Scenario Input (Test Geometry: 46\")";
+        s.provenance.afterWidthIn = "Missing in Tabletop Scenario (Prompting measurement)";
       } else {
         return { ok: false, reason: `Unknown scenario mode '${mode}'.` };
       }
-      RoutePlannerApp.state.version += 1;
+      s.version += 1;
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
     },
@@ -402,6 +653,7 @@ export class RoutePlannerApp {
       }
       const cleanUrl = parsed.href.replace(/\/$/, "");
       const s = RoutePlannerApp.state;
+      s.caseSourceMode = "supplier";
       s.supplierPeer = { mode: "external-link", url: cleanUrl };
       s.cases = [];
       s.activeCaseId = null;
@@ -417,6 +669,7 @@ export class RoutePlannerApp {
 
     useDefaultOrbusSupplier() {
       const s = RoutePlannerApp.state;
+      s.caseSourceMode = "supplier";
       s.supplierPeer = { mode: "default-orbus", url: DEPLOYMENT_CONFIG.supplierNetworkUrl };
       s.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
       s.activeCaseId = "ocf";
@@ -432,7 +685,11 @@ export class RoutePlannerApp {
     },
 
     loadPreset(presetId) {
+      RoutePlannerApp._saveCustomSnapshot();
       const s = RoutePlannerApp.state;
+      s.workflowMode = "example";
+      s.unitSystem = "in";
+      s.caseSourceMode = "supplier";
       s.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
       s.peerStatus.supplierConsented = true;
       s.peerStatus.venueConsented = true;
@@ -440,12 +697,13 @@ export class RoutePlannerApp {
       s.peerStatus.venueError = null;
       s.tolerances = { sideClearanceIn: 0.5, topClearanceIn: 0.5 };
       s.orientation = "flat-casters";
+      s.rawInputs = cloneSnapshot(createFreshCustomSnapshot().rawInputs);
 
       if (presetId === "real-records") {
         return RoutePlannerApp.page.setScenarioMode("real-records");
       }
       s.scenarioMode = "tabletop";
-      s.scenarioLabel = "Tabletop Scenario (Test Geometry — Distinct from Published Venue Docs)";
+      s.scenarioLabel = "Tabletop Example (Synthetic Test Geometry — Distinct from Published Venue Docs)";
 
       if (presetId === "tabletop-one-unknown") {
         s.activeCaseId = "ocf";
@@ -517,6 +775,8 @@ export class RoutePlannerApp {
     /**
      * Update only the explicitly provided measurements. Preserves any other
      * unknown (`null`) dimensions untouched!
+     * Supports unit = "in" (default) or "cm" via explicit rawDisplayValues,
+     * converting into canonical inches without lossy rounding.
      */
     updateMeasurement({
       approachWidthIn,
@@ -524,33 +784,50 @@ export class RoutePlannerApp {
       doorWidthIn,
       doorHeightIn,
       ceilingHeightIn,
+      unit = "in",
+      approachWidth,
+      afterWidth,
+      doorWidth,
+      doorHeight,
       sourceKind = "coordinator-manual-in",
-      sourceLabel = "Manual modeled-inch input",
+      sourceLabel = null,
       uncertaintyIn = null,
       rawInputLabel = null,
     }) {
       const s = RoutePlannerApp.state;
-      const validateOpt = (val, label) => {
-        if (val === undefined) return { skip: true };
-        if (val === null || val === "") return { value: null };
-        const num = Number(val);
+      const effectiveLabel =
+        sourceLabel ||
+        (s.workflowMode === "custom"
+          ? "User-provided measurement"
+          : "Manual modeled-inch input");
+      const validateOpt = (inVal, dispVal, rawKey, label) => {
+        const useDisp = inVal === undefined && dispVal !== undefined;
+        if (inVal === undefined && dispVal === undefined) return { skip: true };
+        const rawCandidate = useDisp ? dispVal : inVal;
+        if (rawCandidate === null || rawCandidate === "") return { value: null, raw: null, rawKey };
+        const num = Number(rawCandidate);
+        const convIn = useDisp && unit === "cm" ? cmToInches(num) : num;
         if (
           !Number.isFinite(num) ||
-          num < SUPPORTED_CORRIDOR_DOMAIN.minIn ||
-          num > SUPPORTED_CORRIDOR_DOMAIN.maxIn
+          convIn < SUPPORTED_CORRIDOR_DOMAIN.minIn ||
+          convIn > SUPPORTED_CORRIDOR_DOMAIN.maxIn
         ) {
           return {
             error: `${label} must be between ${SUPPORTED_CORRIDOR_DOMAIN.minIn} and ${SUPPORTED_CORRIDOR_DOMAIN.maxIn} inches (or empty for Unknown).`,
           };
         }
-        return { value: num };
+        return {
+          value: convIn,
+          raw: useDisp ? { num, unit } : { num, unit: "in" },
+          rawKey,
+        };
       };
 
-      const vW1 = validateOpt(approachWidthIn, "Approach corridor width (W1)");
-      const vW2 = validateOpt(afterWidthIn, "Turn corridor width (W2)");
-      const vDW = validateOpt(doorWidthIn, "Doorway clear width");
-      const vDH = validateOpt(doorHeightIn, "Doorway clear height");
-      const vCH = validateOpt(ceilingHeightIn, "Ceiling height");
+      const vW1 = validateOpt(approachWidthIn, approachWidth, "approachWidthIn", "Hallway before the turn");
+      const vW2 = validateOpt(afterWidthIn, afterWidth, "afterWidthIn", "Hallway after the turn");
+      const vDW = validateOpt(doorWidthIn, doorWidth, "doorWidthIn", "Doorway clear width");
+      const vDH = validateOpt(doorHeightIn, doorHeight, "doorHeightIn", "Doorway clear height");
+      const vCH = validateOpt(ceilingHeightIn, undefined, null, "Ceiling height");
 
       for (const v of [vW1, vW2, vDW, vDH, vCH]) {
         if (v.error) return { ok: false, reason: v.error };
@@ -558,52 +835,51 @@ export class RoutePlannerApp {
 
       if (!vW1.skip) {
         s.corridor.approachWidthIn = vW1.value;
+        s.rawInputs.approachWidthIn = vW1.raw;
         s.observationMeta.approachWidthIn =
           vW1.value === null
             ? null
-            : { sourceKind, sourceLabel, uncertaintyIn: Number(uncertaintyIn) || 0, rawInputLabel };
+            : { sourceKind, sourceLabel: effectiveLabel, uncertaintyIn: Number(uncertaintyIn) || 0, rawInputLabel };
         s.provenance.approachWidthIn =
           vW1.value === null
-            ? "Cleared to Unknown (Not observed)"
-            : `${sourceLabel}: ${formatInches(vW1.value)}${uncertaintyIn ? ` (±${uncertaintyIn.toFixed(2)}")` : ""}`;
+            ? "Blank — Unknown (Not measured)"
+            : `${effectiveLabel}: ${vW1.raw?.unit === "cm" ? `${vW1.raw.num} cm (` : ""}${formatInches(vW1.value)}${vW1.raw?.unit === "cm" ? ")" : ""}${uncertaintyIn ? ` (±${uncertaintyIn.toFixed(2)}")` : ""}`;
       }
       if (!vW2.skip) {
         const effUnc = uncertaintyIn != null && Number.isFinite(Number(uncertaintyIn)) ? Number(uncertaintyIn) : null;
         s.corridor.afterWidthIn = vW2.value;
+        s.rawInputs.afterWidthIn = vW2.raw;
         s.observationMeta.afterWidthIn =
           vW2.value === null
             ? null
-            : { sourceKind, sourceLabel, uncertaintyIn: effUnc, rawInputLabel };
+            : { sourceKind, sourceLabel: effectiveLabel, uncertaintyIn: effUnc, rawInputLabel };
         s.provenance.afterWidthIn =
           vW2.value === null
-            ? "Cleared to Unknown (Not observed)"
-            : `${sourceLabel}: ${formatBoundInches(vW2.value, "exact")}${effUnc ? ` (±${Number(effUnc.toFixed(4))}")` : " (unspecified uncertainty)"}`;
+            ? "Blank — Unknown (Not measured)"
+            : `${effectiveLabel}: ${vW2.raw?.unit === "cm" ? `${vW2.raw.num} cm (` : ""}${formatBoundInches(vW2.value, "exact")}${vW2.raw?.unit === "cm" ? ")" : ""}${effUnc ? ` (±${Number(effUnc.toFixed(4))}")` : " (unspecified uncertainty)"}`;
       }
       if (!vDW.skip) {
         s.doorway.widthIn = vDW.value;
+        s.rawInputs.doorWidthIn = vDW.raw;
         s.provenance.doorway =
           vDW.value === null
             ? "Doorway width cleared to Unknown"
-            : `Coordinator / Scenario Doorway (${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)})`;
+            : `${effectiveLabel}: ${formatLengthInUnit(s.doorway.widthIn, s.unitSystem, s.rawInputs.doorWidthIn?.unit === s.unitSystem ? s.rawInputs.doorWidthIn.num : null)} × ${formatLengthInUnit(s.doorway.heightIn, s.unitSystem, s.rawInputs.doorHeightIn?.unit === s.unitSystem ? s.rawInputs.doorHeightIn.num : null)}`;
       }
       if (!vDH.skip) {
         s.doorway.heightIn = vDH.value;
+        s.rawInputs.doorHeightIn = vDH.raw;
         s.provenance.doorway =
           vDH.value === null
             ? "Doorway height cleared to Unknown"
-            : `Coordinator / Scenario Doorway (${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)})`;
+            : `${effectiveLabel}: ${formatLengthInUnit(s.doorway.widthIn, s.unitSystem, s.rawInputs.doorWidthIn?.unit === s.unitSystem ? s.rawInputs.doorWidthIn.num : null)} × ${formatLengthInUnit(s.doorway.heightIn, s.unitSystem, s.rawInputs.doorHeightIn?.unit === s.unitSystem ? s.rawInputs.doorHeightIn.num : null)}`;
       }
       if (!vCH.skip) {
         s.corridor.ceilingHeightIn = vCH.value;
       }
 
-      // If any tabletop corridor dimension is entered, label mode cleanly if still in real-records
-      if (s.scenarioMode === "real-records" && (s.corridor.approachWidthIn != null || s.corridor.afterWidthIn != null)) {
-        s.scenarioMode = "tabletop";
-        s.scenarioLabel = "Tabletop / Coordinator Measurement Overlay (Distinct from Published Venue Docs)";
-      }
-
       s.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
     },
@@ -617,6 +893,7 @@ export class RoutePlannerApp {
       s.peerStatus.lastPeerSyncAt = now;
 
       if (supplier) {
+        s.caseSourceMode = "supplier";
         const peerUrl = s.supplierPeer.url;
         const isExternal = s.supplierPeer.mode === "external-link";
         if (supplier.consented) {
@@ -726,6 +1003,7 @@ export class RoutePlannerApp {
     },
 
     resetState() {
+      RoutePlannerApp._savedCustom = createFreshCustomSnapshot();
       RoutePlannerApp.state.supplierPeer = {
         mode: "default-orbus",
         url: DEPLOYMENT_CONFIG.supplierNetworkUrl,
@@ -738,12 +1016,12 @@ export class RoutePlannerApp {
         supplierError: null,
         venueError: null,
         supplierPublisher: "Orbus OCF Case Adapter (pending live Cognizant peer consent)",
-        venuePublisher: "Albany Capital Center Venue Adapter (Historical 2023 — pending live Cognizant peer consent)",
+        venuePublisher: "User-provided route measurements (or verify venue peer)",
         lastPeerSyncAt: null,
       };
       RoutePlannerApp.state.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
       RoutePlannerApp.state.peerTraceEvents = [];
-      return RoutePlannerApp.page.setScenarioMode("real-records");
+      return RoutePlannerApp.page.startMyDelivery({ fresh: true });
     },
   };
 }
