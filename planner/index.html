@@ -127,6 +127,39 @@
           </div>
         </div>
 
+        <div class="panel" id="measurement-request-panel">
+          <h2>Venue Measurement Request (Copy &amp; Send)</h2>
+          <p class="muted" style="font-size:12px;margin:0 0 8px;">
+            Generated from the current check: selected case provenance, documented doorway clearance, every missing or ambiguous span with its endpoints, and the minimum clearance the venue contact must meet.
+          </p>
+          <p id="venue-publishers-line" class="muted" style="font-size:11.5px;margin:0 0 6px;" hidden></p>
+          <textarea id="measurement-request-text" class="request-textarea" rows="14" readonly aria-label="Venue measurement request"></textarea>
+          <div class="guided-row" style="margin-top:8px;">
+            <button id="btn-copy-request" type="button" class="btn primary">Copy Measurement Request</button>
+            <button id="btn-select-request" type="button" class="btn">Select All</button>
+            <span id="copy-request-status" class="muted" role="status"></span>
+          </div>
+        </div>
+
+        <div class="panel" id="session-panel">
+          <h2>Session Save &amp; Resume</h2>
+          <div id="session-restore-banner" class="scenario-banner tabletop" hidden></div>
+          <p id="session-status" class="muted" style="font-size:12px;margin:0 0 8px;">
+            Save this route check in this browser, export it as JSON, or import a shared check.
+          </p>
+          <div class="guided-row">
+            <button id="btn-save-session" type="button" class="btn primary">Save Session</button>
+            <button id="btn-export-session" type="button" class="btn">Export Session JSON</button>
+            <label for="session-import-input" class="btn" style="cursor:pointer;">Import Session JSON</label>
+            <input id="session-import-input" type="file" accept="application/json,.json" hidden>
+            <button id="btn-resume-session" type="button" class="btn">Resume Saved</button>
+            <button id="btn-clear-session" type="button" class="btn">Clear Saved Session</button>
+          </div>
+          <p class="muted" style="font-size:11.5px;margin:6px 0 0;">
+            Saved sessions never include your AI provider key. A restored session is marked unverified and asks you to re-verify peers before new cross-origin calls.
+          </p>
+        </div>
+
         <div class="panel">
           <h2>Stated Geometric Assumptions</h2>
           <ul id="assumptions-list" class="assumptions-list"></ul>

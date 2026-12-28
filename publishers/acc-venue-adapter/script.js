@@ -48,7 +48,9 @@ export class VenuePublisherApp {
     async getVenueFacts() {
       const data = await VenuePublisherApp.loadSpecs();
       return {
+        contract: data.contract,
         publisherNetwork: data.publisherNetwork,
+        recordType: data.recordType,
         adapterNotice: data.adapterNotice,
         historical: data.historical,
         historicalLabel: data.historicalLabel,

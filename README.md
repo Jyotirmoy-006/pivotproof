@@ -27,7 +27,7 @@ Cross-origin network URLs for connecting external peers inside the Planner:
 
 ## Verified Public Checks & Test Results
 
-- **Automated Test Suite (`node --test ".\tests\*.test.mjs"`):** `34/34` passing (`0` failed, `0` skipped), including geometry corner-lock bounds, adaptive anti-tunneling swept verification, planar AR homography registration/loss, precision/lower-domain boundary protection, production HTTPS loopback audit, intercepted browser check, and 5-service real TLS socket rehearsal.
+- **Automated Test Suite (`node --test ".\tests\*.test.mjs"`):** `41` tests, including geometry corner-lock bounds, adaptive anti-tunneling swept verification, planar AR homography registration/loss, precision/lower-domain boundary protection, production HTTPS loopback audit, intercepted browser check, 5-service real TLS socket rehearsal, venue measurement requests, session key-safety, and second-venue scaffolding. In a Chromium-enabled environment the two browser UI tests run too; a container without a usable Chromium sandbox reports `39 pass / 2 fail (ECONNRESET on browser launch)`.
 - **Cross-Origin Partner Checks (`scripts/check_partner.mjs`):** `OK` for `orbus_case_adapter`, `acc_venue_adapter`, and `pelican_crate_hub` callable from `https://pivotproof-planner-nu.vercel.app`.
 - **Organizer Stage 1 Conformance (`conformance/check_site.mjs`, no `--local-site`, no `--scripted-only`):**
   - `https://pivotproof-planner-nu.vercel.app/route_planner` -> **PASS** (`S1`, `S2 HTTPS`, `M1–M5`, `L1`, `N1–N12`, `F1`, `R1`, `P1`, `P2 real model -> pivotproof-router.vercel.app HTTP 200`, `P3–P6`)
@@ -38,6 +38,12 @@ Cross-origin network URLs for connecting external peers inside the Planner:
 - **Fresh-Browser Public Walkthrough (`scripts/verify_live_vercel.mjs`):** **PASS** against `https://pivotproof-planner-nu.vercel.app/` (`0` loopback requests, `0` console errors) verifying consent, provenance, declined-peer stale-data purge, unfamiliar Pelican 0550 switch, `"Remeasure this span"` (`47.18"` `[46.89" .. 47.47"]`), and `3.92 in @ 1:12` refinement (`47.04"` `[46.98" .. 47.1"]` -> `"Demonstrated across stated interval"`) + continuous path replay.
 
 ---
+
+## Venue-Side Sprint Additions
+
+- **Venue Measurement Request:** the planner now generates a copyable, human-ready request from the current check. It includes the selected case and supplier provenance (source URLs and published/recorded date), the documented doorway clearance status, every missing or ambiguous span with Endpoint A/B coordinates, the minimum clearance needed, and any observed span marked **"Remeasure this span"**. Copy it from the planner panel or read it through the `get_missing_measurement_request` action (`effect: "read"`).
+- **Save & Resume:** autosaves the coordinator session to `localStorage`, supports **Export Session JSON** / **Import Session JSON**, and never serializes an LLM provider key. A restored session is marked **unverified** and asks the visitor to re-verify peers before new cross-origin calls. The existing `reset_route_state` action stays `irreversible` and also clears the saved session after confirmation.
+- **Second Venue Template:** [`templates/venue-adapter/`](./templates/venue-adapter/) plus [`VENUE_ADAPTER_CONTRACT.md`](./VENUE_ADAPTER_CONTRACT.md) define `pivotproof-venue-adapter/v1`. Scaffold with `node scripts/new_venue_adapter.mjs`, register the folder under `additionalVenues` in a deployment config, and `scripts/apply_deployment.mjs` wires it into the planner links, tool list, and `allowed_peers`. No `planner/geometry.js` change is needed.
 
 ## Local Startup, Build & Verification Commands
 

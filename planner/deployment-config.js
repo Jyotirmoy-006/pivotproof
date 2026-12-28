@@ -13,4 +13,5 @@ export const DEPLOYMENT_CONFIG = Object.freeze({
   routerBaseUrl: "http://127.0.0.1:8089/v1",
   routerHost: "127.0.0.1:8089",
   routerModel: "pivotproof/deterministic-route-router-v1",
+  additionalVenues: [],
 });

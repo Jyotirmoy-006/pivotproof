@@ -353,3 +353,20 @@ dialog.assistant-review button.primary {
   color: #ffffff;
   border-color: #dc2626;
 }
+
+.request-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #0f172a;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+#session-panel .guided-row label.btn { display: inline-flex; align-items: center; }

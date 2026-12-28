@@ -37,9 +37,7 @@ function networkUrl(svc) {
 export async function auditNoLoopbackInBuild(targetRoot) {
   const rootsToScan = [
     path.join(targetRoot, "planner"),
-    path.join(targetRoot, "publishers", "orbus-case-adapter"),
-    path.join(targetRoot, "publishers", "acc-venue-adapter"),
-    path.join(targetRoot, "publishers", "pelican-crate-hub"),
+    path.join(targetRoot, "publishers"),
     path.join(targetRoot, "router"),
     path.join(targetRoot, "deployment-config.json"),
   ];
@@ -119,9 +117,46 @@ export async function applyDeployment({
     throw new Error("Deployment config must define services: planner, supplier, venue, externalSupplier, router.");
   }
 
+  const additionalVenues = (Array.isArray(cfg.additionalVenues) ? cfg.additionalVenues : []).map((entry, i) => {
+    if (!entry || !entry.origin || !entry.network) {
+      throw new Error(`additionalVenues[${i}] must define "origin" and "network".`);
+    }
+    const origin = normOrigin(entry.origin);
+    return {
+      network: entry.network,
+      frontMan: entry.frontMan || `${entry.network}_specialist`,
+      label: entry.label || `${entry.network} (Team-Operated Venue Adapter)`,
+      origin,
+      url: `${origin}/${entry.network}`,
+      folder: entry.folder || null,
+    };
+  });
+
   const targetRoot = outDir ? path.resolve(outDir) : REPO_ROOT;
   if (outDir) {
     await copyServiceTree(REPO_ROOT, targetRoot);
+  }
+
+  for (const v of additionalVenues) {
+    if (!v.folder) continue;
+    const sourceFolder = path.isAbsolute(v.folder) ? v.folder : path.resolve(REPO_ROOT, v.folder);
+    const sourceStat = await stat(sourceFolder).catch(() => null);
+    if (!sourceStat || !sourceStat.isDirectory()) {
+      throw new Error(`additionalVenues folder not found: ${sourceFolder}`);
+    }
+    if (outDir) {
+      const relative = path.relative(REPO_ROOT, sourceFolder);
+      const insideRepo = relative && !relative.startsWith("..") && !path.isAbsolute(relative);
+      v.targetDir = insideRepo
+        ? path.join(targetRoot, relative)
+        : path.join(targetRoot, "publishers", path.basename(sourceFolder));
+      const targetStat = await stat(v.targetDir).catch(() => null);
+      if (!insideRepo || !targetStat) {
+        await cp(sourceFolder, v.targetDir, { recursive: true, force: true });
+      }
+    } else {
+      v.targetDir = sourceFolder;
+    }
   }
 
   const plannerOrigin = normOrigin(planner.origin);
@@ -155,6 +190,11 @@ export async function applyDeployment({
     `  routerBaseUrl: ${JSON.stringify(routerBaseUrl)},`,
     `  routerHost: ${JSON.stringify(routerHost)},`,
     `  routerModel: ${JSON.stringify(routerModel)},`,
+    `  additionalVenues: ${JSON.stringify(
+      additionalVenues.map((v) => ({ network: v.network, frontMan: v.frontMan, label: v.label, url: v.url })),
+      null,
+      2
+    ).replace(/\n/g, "\n  ")},`,
     "});",
     "",
   ].join("\n");
@@ -164,7 +204,7 @@ export async function applyDeployment({
   const plannerManifestPath = path.join(targetRoot, "planner", "agent-manifest.json");
   const plannerManifest = JSON.parse(await readFile(plannerManifestPath, "utf8"));
   plannerManifest.llm_router.base_url = routerBaseUrl;
-  plannerManifest.allowed_peers = [supplierOrigin, venueOrigin];
+  plannerManifest.allowed_peers = [supplierOrigin, venueOrigin, ...additionalVenues.map((v) => v.origin)];
   await writeFile(plannerManifestPath, JSON.stringify(plannerManifest, null, 2) + "\n", "utf8");
 
   const orbusDir = path.join(targetRoot, "publishers", "orbus-case-adapter");
@@ -191,6 +231,7 @@ export async function applyDeployment({
       [planner.network || "route_planner"]: {
         [supplier.network || "orbus_case_adapter"]: supplierNetUrl,
         [venue.network || "acc_venue_adapter"]: venueNetUrl,
+        ...Object.fromEntries(additionalVenues.map((v) => [v.network, v.url])),
       },
     },
   };
@@ -199,15 +240,27 @@ export async function applyDeployment({
   // 4. Update HOCON files (link_labels, partner URLs, pelican description) & recompile
   const plannerHoconPath = path.join(targetRoot, "planner", "route_planner.hocon");
   let plannerHocon = await readFile(plannerHoconPath, "utf8");
-  plannerHocon = plannerHocon
-    .replace(
-      /"link_labels"\s*:\s*\{[\s\S]*?\}/,
-      `"link_labels": {\n        ${JSON.stringify(supplierNetUrl)}: "Orbus OCF Case Adapter (Team-Operated)",\n        ${JSON.stringify(venueNetUrl)}: "Albany Capital Center Venue Adapter (Historical 2023 — Team-Operated)"\n    }`
-    )
-    .replace(
-      /("tools"\s*:\s*\[\s*"website_get_route_state",\s*"website_apply_peer_facts",\s*"website_update_measurement",\s*"website_select_case",\s*"website_set_scenario_mode",\s*"website_reset_route_state",\s*)[\s\S]*?\r?\n\s*\]/,
-      `$1${JSON.stringify(supplierNetUrl)},\n                ${JSON.stringify(venueNetUrl)},\n                "external_case_supplier"\n            ]`
-    );
+  const linkLabels = {
+    [supplierNetUrl]: "Orbus OCF Case Adapter (Team-Operated)",
+    [venueNetUrl]: "Albany Capital Center Venue Adapter (Historical 2023 — Team-Operated)",
+    ...Object.fromEntries(additionalVenues.map((v) => [v.url, v.label])),
+  };
+  plannerHocon = plannerHocon.replace(
+    /"link_labels"\s*:\s*\{[\s\S]*?\n\s*\}/,
+    `"link_labels": ${JSON.stringify(linkLabels, null, 4).replace(/\n/g, "\n    ")}`
+  );
+  const plannerManifestForTools = JSON.parse(await readFile(plannerManifestPath, "utf8"));
+  const plannerTools = [
+    ...(plannerManifestForTools.actions?.agentTools || []).map((name) => `website_${name}`),
+    supplierNetUrl,
+    venueNetUrl,
+    ...additionalVenues.map((v) => v.url),
+    "external_case_supplier",
+  ];
+  plannerHocon = plannerHocon.replace(
+    /"website_get_route_state",[\s\S]*?(\n\s*\]\s*\n\s*\})/,
+    (_match, close) => `${plannerTools.map((t) => JSON.stringify(t)).join(",\n                ")}${close}`
+  );
   await writeFile(plannerHoconPath, plannerHocon, "utf8");
 
   const pelicanHoconPath = path.join(pelicanDir, "pelican_crate_hub.hocon");
@@ -218,12 +271,29 @@ export async function applyDeployment({
   );
   await writeFile(pelicanHoconPath, pelicanHocon, "utf8");
 
-  // 5. Update bridge CALLERS on all 3 publishers
+  // 5. Update bridge CALLERS on all 3 publishers and any additional venue adapters
   for (const dir of [orbusDir, accDir, pelicanDir]) {
     const bp = path.join(dir, "bridge", "bridge-actions.js");
     let bt = await readFile(bp, "utf8");
     bt = bt.replace(/static CALLERS\s*=\s*\[[^\]]*\];/, `static CALLERS = [${JSON.stringify(plannerOrigin)}];`);
     await writeFile(bp, bt, "utf8");
+  }
+  for (const v of additionalVenues) {
+    if (!v.targetDir) continue;
+    const mp = path.join(v.targetDir, "agent-manifest.json");
+    const manifestStat = await stat(mp).catch(() => null);
+    if (manifestStat) {
+      const m = JSON.parse(await readFile(mp, "utf8"));
+      m.llm_router = { ...(m.llm_router || {}), base_url: routerBaseUrl };
+      await writeFile(mp, JSON.stringify(m, null, 2) + "\n", "utf8");
+    }
+    const bp = path.join(v.targetDir, "bridge", "bridge-actions.js");
+    const bridgeStat = await stat(bp).catch(() => null);
+    if (bridgeStat) {
+      let bt = await readFile(bp, "utf8");
+      bt = bt.replace(/static CALLERS\s*=\s*\[[^\]]*\];/, `static CALLERS = [${JSON.stringify(plannerOrigin)}];`);
+      await writeFile(bp, bt, "utf8");
+    }
   }
 
   // 6. Update publisher HTML/JS origin & port banners + synthetic catalog URLs
@@ -280,6 +350,9 @@ export async function applyDeployment({
     [orbusDir, "orbus_case_adapter.hocon"],
     [accDir, "acc_venue_adapter.hocon"],
     [pelicanDir, "pelican_crate_hub.hocon"],
+    ...additionalVenues
+      .filter((v) => v.targetDir)
+      .map((v) => [v.targetDir, `${v.network}.hocon`]),
   ];
   for (const [siteDir, hoconName] of sites) {
     const hoconFile = path.join(siteDir, hoconName);
@@ -315,6 +388,7 @@ export async function applyDeployment({
       venue: venueNetUrl,
       externalSupplier: extNetUrl,
       router: routerBaseUrl,
+      additionalVenues: additionalVenues.map((v) => ({ network: v.network, url: v.url })),
     },
     loopbackFindings,
   };

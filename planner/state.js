@@ -7,6 +7,18 @@ import {
   SUPPORTED_CORRIDOR_DOMAIN,
 } from "./geometry.js";
 import { DEPLOYMENT_CONFIG } from "./deployment-config.js";
+import {
+  buildSessionSnapshot,
+  clearSessionFromStorage,
+  getSessionStorage,
+  parseSessionPayload,
+  readSessionFromStorage,
+  saveSessionToStorage,
+  sessionNeedsPeerReverification,
+  sessionPeerOrigins,
+  SESSION_SCHEMA,
+  SESSION_STORAGE_KEY,
+} from "./session.js";
 
 export const STATIC_REAL_CASES = [
   {
@@ -133,6 +145,8 @@ export const REAL_VENUE_RECORD = {
 export class RoutePlannerApp {
   static listeners = new Set();
 
+  static pendingSavedSession = null;
+
   static state = {
     scenarioMode: "real-records", // "real-records" | "tabletop"
     scenarioLabel: "Real Published Records (Orbus OCF + Historical Albany Capital Center 2023)",
@@ -182,6 +196,20 @@ export class RoutePlannerApp {
       afterWidthIn: "Not published in ACC 2023 manual (Missing)",
     },
     peerTraceEvents: [],
+    session: {
+      schema: SESSION_SCHEMA,
+      storageKey: SESSION_STORAGE_KEY,
+      storageAvailable: false,
+      autoSaveEnabled: false,
+      savedAt: null,
+      pendingSavedAt: null,
+      restoredAt: null,
+      source: null,
+      livePeerVerificationRequired: false,
+      livePeerVerificationAt: null,
+      peerOrigins: [],
+      lastError: null,
+    },
     version: 1,
   };
 
@@ -198,6 +226,105 @@ export class RoutePlannerApp {
         console.error("Subscriber failed", err);
       }
     }
+    if (RoutePlannerApp.state.session.autoSaveEnabled) {
+      RoutePlannerApp.persistSession({ silent: true });
+    }
+  }
+
+  /**
+   * Detect a saved session without applying it. Autosave stays paused until the
+   * visitor resumes or discards it, so a fresh page load cannot overwrite it.
+   */
+  static initSession() {
+    const storage = getSessionStorage();
+    const s = RoutePlannerApp.state.session;
+    s.storageAvailable = Boolean(storage);
+    const saved = readSessionFromStorage(storage);
+    if (saved.ok) {
+      RoutePlannerApp.pendingSavedSession = saved.snapshot;
+      s.pendingSavedAt = saved.snapshot.savedAt || null;
+      s.savedAt = s.pendingSavedAt;
+      s.autoSaveEnabled = false;
+      s.lastError = null;
+    } else {
+      RoutePlannerApp.pendingSavedSession = null;
+      s.pendingSavedAt = null;
+      s.autoSaveEnabled = Boolean(storage);
+      s.lastError = storage && saved.reason && saved.reason !== "No saved session found." ? saved.reason : null;
+    }
+    return {
+      ok: true,
+      storageAvailable: Boolean(storage),
+      hasSavedSession: Boolean(saved.ok),
+      savedAt: s.pendingSavedAt,
+      reason: saved.reason || null,
+    };
+  }
+
+  static persistSession({ silent = false } = {}) {
+    const s = RoutePlannerApp.state.session;
+    const storage = getSessionStorage();
+    s.storageAvailable = Boolean(storage);
+    if (!storage) {
+      s.lastError = "localStorage is unavailable in this browser context.";
+      return { ok: false, reason: s.lastError };
+    }
+    const snapshot = buildSessionSnapshot(RoutePlannerApp.state);
+    const res = saveSessionToStorage(storage, snapshot);
+    if (res.ok) {
+      s.savedAt = snapshot.savedAt;
+      s.lastError = null;
+    } else if (!silent) {
+      s.lastError = res.reason;
+    }
+    return res;
+  }
+
+  static applySessionSnapshot(snapshot, { source = "import" } = {}) {
+    const s = RoutePlannerApp.state;
+    const now = new Date().toISOString();
+    s.scenarioMode = snapshot.scenarioMode;
+    s.scenarioLabel = snapshot.scenarioLabel || s.scenarioLabel;
+    s.cases = Array.isArray(snapshot.cases) ? snapshot.cases : s.cases;
+    s.activeCaseId =
+      snapshot.activeCaseId && s.cases.some((c) => c.id === snapshot.activeCaseId)
+        ? snapshot.activeCaseId
+        : s.cases[0]?.id ?? null;
+    s.supplierPeer = { ...s.supplierPeer, ...(snapshot.supplierPeer || {}) };
+    s.orientation = snapshot.orientation;
+    s.doorway = {
+      widthIn: snapshot.doorway?.widthIn ?? null,
+      heightIn: snapshot.doorway?.heightIn ?? null,
+    };
+    s.corridor = {
+      approachWidthIn: snapshot.corridor?.approachWidthIn ?? null,
+      afterWidthIn: snapshot.corridor?.afterWidthIn ?? null,
+      ceilingHeightIn: snapshot.corridor?.ceilingHeightIn ?? null,
+    };
+    s.observationMeta = {
+      approachWidthIn: snapshot.observationMeta?.approachWidthIn ?? null,
+      afterWidthIn: snapshot.observationMeta?.afterWidthIn ?? null,
+    };
+    s.tolerances = {
+      sideClearanceIn: Number(snapshot.tolerances?.sideClearanceIn ?? 0.5),
+      topClearanceIn: Number(snapshot.tolerances?.topClearanceIn ?? 0.5),
+    };
+    s.peerStatus = { ...snapshot.peerStatus };
+    s.provenance = { ...snapshot.provenance };
+    s.peerTraceEvents = [];
+
+    const needsReverify = sessionNeedsPeerReverification(snapshot);
+    s.session.restoredAt = now;
+    s.session.savedAt = snapshot.savedAt || null;
+    s.session.pendingSavedAt = null;
+    s.session.source = source;
+    s.session.livePeerVerificationRequired = needsReverify;
+    s.session.livePeerVerificationAt = null;
+    s.session.peerOrigins = sessionPeerOrigins(snapshot);
+    s.session.lastError = null;
+    s.peerStatus.verificationFreshness = needsReverify ? "restored-unverified" : "not-required";
+    s.version += 1;
+    return { ok: true, needsReverify, peerOrigins: s.session.peerOrigins };
   }
 
   static getActiveCase() {
@@ -239,6 +366,9 @@ export class RoutePlannerApp {
       activeCase,
       evaluation,
       decision,
+      deployment: {
+        additionalVenues: DEPLOYMENT_CONFIG.additionalVenues || [],
+      },
     };
   }
 
@@ -296,6 +426,20 @@ export class RoutePlannerApp {
             : null,
         },
         version: b.version,
+        deployment: { ...b.deployment },
+        session: {
+          schema: b.session?.schema,
+          storageAvailable: Boolean(b.session?.storageAvailable),
+          autoSaveEnabled: Boolean(b.session?.autoSaveEnabled),
+          savedAt: b.session?.savedAt ?? null,
+          pendingSavedAt: b.session?.pendingSavedAt ?? null,
+          restoredAt: b.session?.restoredAt ?? null,
+          source: b.session?.source ?? null,
+          livePeerVerificationRequired: Boolean(b.session?.livePeerVerificationRequired),
+          livePeerVerificationAt: b.session?.livePeerVerificationAt ?? null,
+          peerOrigins: b.session?.peerOrigins ?? [],
+          lastError: b.session?.lastError ?? null,
+        },
       };
     },
 
@@ -668,31 +812,48 @@ export class RoutePlannerApp {
       }
 
       if (venue) {
+        const data = venue.data || {};
+        const network = data.publisherNetwork || data.publisher || "venue_adapter";
+        const knownVenue = (DEPLOYMENT_CONFIG.additionalVenues || []).find((v) => v.network === network);
+        const venueUrl = data.networkUrl || knownVenue?.url || DEPLOYMENT_CONFIG.venueNetworkUrl;
+        const v = data.venue;
+        const venueName = v?.name || knownVenue?.label || "Receiving Venue";
+        const historical = data.historical === true || data.recordType === "historical";
+        const recordType = data.recordType || (historical ? "historical" : "current");
+        const recordLabel = data.historicalLabel || (historical ? "HISTORICAL record" : "CURRENT record");
+        const adapterNote = data.adapterNotice || "Team-operated venue adapter";
+        s.peerStatus.venueNetwork = network;
+        s.peerStatus.venueUrl = venueUrl;
+        s.peerStatus.venueName = venueName;
+        s.peerStatus.venueRecordType = recordType;
+        s.peerStatus.venueRecordLabel = recordLabel;
+        s.peerStatus.venueHistorical = historical;
+        s.peerStatus.venueAdapterNotice = adapterNote;
+
         if (venue.consented) {
           s.peerStatus.venueConsented = true;
           s.peerStatus.venueMode = "cognizant-peer-verified";
           s.peerStatus.venueError = null;
-          s.peerStatus.venuePublisher =
-            `acc_venue_adapter (${DEPLOYMENT_CONFIG.venueNetworkUrl}) — Team-operated historical 2023 adapter [CONSENTED]`;
-          const v = venue.data?.venue;
-          const dw = v?.doorway || (venue.data?.doorWidthIn != null ? { widthIn: venue.data.doorWidthIn, heightIn: venue.data.doorHeightIn } : null);
+          s.peerStatus.venuePublisher = `${network} (${venueUrl}) — ${venueName}; ${recordLabel} [CONSENTED]`;
+          const dw = v?.doorway || (data.doorWidthIn != null ? { widthIn: data.doorWidthIn, heightIn: data.doorHeightIn } : null);
           if (dw) {
             s.doorway = {
               widthIn: dw.widthIn ?? null,
               heightIn: dw.heightIn ?? null,
             };
-            s.provenance.doorway = `Consented peer fetch from acc_venue_adapter (HISTORICAL 2023: ${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)}) at ${now}`;
+            s.provenance.doorway = `Consented peer fetch from ${network} (${venueName}; ${recordLabel}: ${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)}) at ${now}`;
           }
-          // Preserve missing corridor dimensions if venue doesn't publish them
-          if (v?.corridor && s.scenarioMode === "real-records") {
-            s.corridor.approachWidthIn = v.corridor.approachWidthIn ?? null;
-            s.corridor.afterWidthIn = v.corridor.afterWidthIn ?? null;
-            s.corridor.ceilingHeightIn = v.corridor.ceilingHeightIn ?? null;
+          // Preserve missing corridor dimensions if the venue does not publish them.
+          const corridor = v?.corridor || data.corridor;
+          if (corridor && s.scenarioMode === "real-records") {
+            s.corridor.approachWidthIn = corridor.approachWidthIn ?? null;
+            s.corridor.afterWidthIn = corridor.afterWidthIn ?? null;
+            s.corridor.ceilingHeightIn = corridor.ceilingHeightIn ?? null;
             if (s.corridor.approachWidthIn == null) {
-              s.provenance.approachWidthIn = "Not published by acc_venue_adapter (Missing in 2023 manual)";
+              s.provenance.approachWidthIn = `Not published by ${network} (Missing in ${recordLabel})`;
             }
             if (s.corridor.afterWidthIn == null) {
-              s.provenance.afterWidthIn = "Not published by acc_venue_adapter (Missing in 2023 manual)";
+              s.provenance.afterWidthIn = `Not published by ${network} (Missing in ${recordLabel})`;
             }
           }
         } else {
@@ -705,14 +866,99 @@ export class RoutePlannerApp {
               ? "Visitor declined Receiving Venue peer consent."
               : "Receiving Venue peer network was unavailable or unreachable.");
           const failTag = venue.declined ? "DECLINED / UNRESOLVED" : "UNAVAILABLE / UNRESOLVED";
-          s.peerStatus.venuePublisher = `acc_venue_adapter (${DEPLOYMENT_CONFIG.venueOrigin}) — ${failTag}`;
+          s.peerStatus.venuePublisher = `${network} (${venueUrl}) — ${failTag}`;
           s.provenance.doorway = `UNRESOLVED — ${s.peerStatus.venueError}`;
         }
+      }
+
+      if (s.peerStatus.supplierConsented && s.peerStatus.venueConsented) {
+        s.session.livePeerVerificationRequired = false;
+        s.session.livePeerVerificationAt = now;
+        s.peerStatus.verificationFreshness = "verified-this-session";
       }
 
       s.version += 1;
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    initSession() {
+      return RoutePlannerApp.initSession();
+    },
+
+    getSessionStatus() {
+      return RoutePlannerApp.page.getState().session;
+    },
+
+    saveSession() {
+      const s = RoutePlannerApp.state.session;
+      s.autoSaveEnabled = Boolean(getSessionStorage());
+      const res = RoutePlannerApp.persistSession();
+      RoutePlannerApp.notify();
+      return {
+        ok: res.ok,
+        reason: res.reason,
+        savedAt: s.savedAt,
+        ...RoutePlannerApp.page.getState(),
+      };
+    },
+
+    exportSession() {
+      const snapshot = buildSessionSnapshot(RoutePlannerApp.state);
+      return {
+        ok: true,
+        schema: snapshot.schema,
+        savedAt: snapshot.savedAt,
+        snapshot,
+        json: `${JSON.stringify(snapshot, null, 2)}\n`,
+      };
+    },
+
+    importSession(payload) {
+      const parsed = parseSessionPayload(payload);
+      if (!parsed.ok) {
+        RoutePlannerApp.state.session.lastError = parsed.errors.join(" ");
+        return { ok: false, reason: parsed.errors.join(" "), errors: parsed.errors };
+      }
+      const applied = RoutePlannerApp.applySessionSnapshot(parsed.snapshot, { source: "import" });
+      RoutePlannerApp.pendingSavedSession = null;
+      RoutePlannerApp.state.session.autoSaveEnabled = Boolean(getSessionStorage());
+      RoutePlannerApp.persistSession({ silent: true });
+      RoutePlannerApp.notify();
+      return { ok: true, sessionResult: applied, ...RoutePlannerApp.page.getState() };
+    },
+
+    resumeSavedSession() {
+      const pending = RoutePlannerApp.pendingSavedSession;
+      if (!pending) {
+        return { ok: false, reason: "No saved session is available to resume." };
+      }
+      const applied = RoutePlannerApp.applySessionSnapshot(pending, { source: "resume" });
+      RoutePlannerApp.pendingSavedSession = null;
+      RoutePlannerApp.state.session.autoSaveEnabled = Boolean(getSessionStorage());
+      RoutePlannerApp.persistSession({ silent: true });
+      RoutePlannerApp.notify();
+      return { ok: true, sessionResult: applied, ...RoutePlannerApp.page.getState() };
+    },
+
+    clearSavedSession() {
+      const storage = getSessionStorage();
+      const res = clearSessionFromStorage(storage);
+      RoutePlannerApp.pendingSavedSession = null;
+      const s = RoutePlannerApp.state.session;
+      const wasAutoSave = s.autoSaveEnabled;
+      s.savedAt = null;
+      s.pendingSavedAt = null;
+      s.restoredAt = null;
+      s.source = null;
+      s.livePeerVerificationRequired = false;
+      s.livePeerVerificationAt = null;
+      s.peerOrigins = [];
+      s.lastError = res.ok ? null : res.reason;
+      s.autoSaveEnabled = false;
+      RoutePlannerApp.notify();
+      s.autoSaveEnabled = wasAutoSave && Boolean(storage);
+      return { ok: res.ok, reason: res.reason, ...RoutePlannerApp.page.getState() };
     },
 
     checkReset() {
@@ -743,7 +989,26 @@ export class RoutePlannerApp {
       };
       RoutePlannerApp.state.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
       RoutePlannerApp.state.peerTraceEvents = [];
-      return RoutePlannerApp.page.setScenarioMode("real-records");
+
+      const storage = getSessionStorage();
+      clearSessionFromStorage(storage);
+      RoutePlannerApp.pendingSavedSession = null;
+      const session = RoutePlannerApp.state.session;
+      session.savedAt = null;
+      session.pendingSavedAt = null;
+      session.restoredAt = null;
+      session.source = null;
+      session.livePeerVerificationRequired = false;
+      session.livePeerVerificationAt = null;
+      session.peerOrigins = [];
+      session.autoSaveEnabled = false;
+      session.storageAvailable = Boolean(storage);
+      session.lastError = null;
+
+      const result = RoutePlannerApp.page.setScenarioMode("real-records");
+      clearSessionFromStorage(storage);
+      session.autoSaveEnabled = Boolean(storage);
+      return result;
     },
   };
 }

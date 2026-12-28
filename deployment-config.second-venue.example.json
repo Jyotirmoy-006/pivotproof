@@ -1,0 +1,58 @@
+{
+  "profile": "local-second-venue-example",
+  "description": "Local five-service profile plus a scaffolded second venue adapter. Scaffold it first with scripts/new_venue_adapter.mjs --out publishers/harbor-venue-adapter --network harbor_venue_adapter --origin http://localhost:8085, then run scripts/apply_deployment.mjs --config deployment-config.second-venue.example.json.",
+  "cors": {
+    "publicArtifactsOrigin": "*",
+    "routerAllowOrigin": "*"
+  },
+  "services": {
+    "planner": {
+      "origin": "http://127.0.0.1:8080",
+      "host": "127.0.0.1",
+      "port": 8080,
+      "openAs": "127.0.0.1",
+      "network": "route_planner",
+      "frontMan": "route_planner_assistant"
+    },
+    "supplier": {
+      "origin": "http://localhost:8081",
+      "host": "127.0.0.1",
+      "port": 8081,
+      "openAs": "localhost",
+      "network": "orbus_case_adapter",
+      "frontMan": "orbus_case_specialist"
+    },
+    "venue": {
+      "origin": "http://[::1]:8083",
+      "host": "::1",
+      "port": 8083,
+      "openAs": "[::1]",
+      "network": "acc_venue_adapter",
+      "frontMan": "acc_venue_specialist"
+    },
+    "externalSupplier": {
+      "origin": "http://localhost:8084",
+      "host": "127.0.0.1",
+      "port": 8084,
+      "openAs": "localhost",
+      "network": "pelican_crate_hub",
+      "frontMan": "pelican_crate_advisor"
+    },
+    "router": {
+      "origin": "http://127.0.0.1:8089",
+      "host": "127.0.0.1",
+      "port": 8089,
+      "v1Path": "/v1",
+      "model": "pivotproof/deterministic-route-router-v1"
+    }
+  },
+  "additionalVenues": [
+    {
+      "network": "harbor_venue_adapter",
+      "origin": "http://localhost:8085",
+      "frontMan": "harbor_venue_adapter_specialist",
+      "label": "Harbor Expo Center Venue Adapter (Synthetic Template Example)",
+      "folder": "publishers/harbor-venue-adapter"
+    }
+  ]
+}
