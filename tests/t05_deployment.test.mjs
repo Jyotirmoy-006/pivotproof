@@ -683,6 +683,8 @@ test("T05.1 Real HTTPS socket rehearsal: 5 built TLS services, normal consent UI
     tls.cleanup();
     rmSync(outDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     rmSync(logDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    try { rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+    try {
+      rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {}
   }
 });

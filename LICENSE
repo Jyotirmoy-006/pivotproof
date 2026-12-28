@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 PivotProof Contributors
+Copyright (c) 2026 Jyotirmoy Santra and PivotProof Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -22,8 +22,9 @@ SOFTWARE.
 
 ---
 
-Note on third-party runtime files:
-The unchanged browser runtime copies under `runtime/`, `planner/runtime/`, and
-`publishers/*/runtime/` are derived from Cognizant AI Lab's `nsdeploy` /
-`agentic-web` reference browser runtime and remain licensed under the
-Apache License, Version 2.0 (see `runtime/LICENSE.txt`).
+Third-Party Notices:
+- The bundled browser runtime under `planner/runtime/`, `publishers/*/runtime/`,
+  and `runtime/` is derived from Cognizant AI Lab's `nsdeploy` / Open Agentic
+  Web reference runtime and remains licensed under the Apache License, Version 2.0.
+  See `runtime/LICENSE.txt` and `planner/runtime/README.md` for full copyright
+  and modification notices.

@@ -1,44 +1,76 @@
 # PivotProof — Bulky-Delivery Route Planner
 
-Local browser prototype for an exhibitor's delivery coordinator checking whether a rigid rectangular freight case can pass a documented venue receiving route, and highlighting which missing measurement controls the outcome.
+Browser prototype for an exhibitor's delivery coordinator deciding whether a rigid rectangular freight case can pass a documented venue receiving route, and showing which missing measurement controls the answer.
 
-## Startup Commands
+Built for the **Cognizant Open Agentic Web Challenge** (MVP Profile 0.3 / `nsdeploy` browser runtime).
 
-Start all five services (`router`, `planner`, `supplier`, `venue`, `externalSupplier`) driven from [`deployment-config.json`](./deployment-config.json):
+> **Honest Scope Disclosure:** Published case specs (Orbus OCF / Pelican 0550) and the Lucky Leaf Expo 2023 Albany Capital Center venue manual (historical April 2023 record) are kept strictly distinct from tabletop test geometry and synthetic example camera frames. Physical camera marker accuracy and human delivery-coordinator usability gains remain unverified without live hardware trials.
+
+---
+
+## Live Public Deployment (Vercel Hobby)
+
+| Service | Network / Role | Public Production URL |
+| --- | --- | --- |
+| **Route Planner** | `route_planner` (`route_planner_assistant`) | https://pivotproof-planner-nu.vercel.app |
+| **Orbus Case Adapter** | `orbus_case_adapter` (team-operated adapter) | https://pivotproof-orbus.vercel.app |
+| **ACC Historical Venue Adapter** | `acc_venue_adapter` (historical April 2023 adapter) | https://pivotproof-acc.vercel.app |
+| **Pelican Crate Hub** | `pelican_crate_hub` (3rd contract publisher `pivotproof-case-supplier/v1`) | https://pivotproof-pelican.vercel.app |
+| **Deterministic Route Router** | `pivotproof/deterministic-route-router-v1` (`/v1`) | https://pivotproof-router.vercel.app |
+
+Cross-origin network URLs for connecting external peers inside the Planner:
+- `https://pivotproof-orbus.vercel.app/orbus_case_adapter`
+- `https://pivotproof-acc.vercel.app/acc_venue_adapter`
+- `https://pivotproof-pelican.vercel.app/pelican_crate_hub`
+
+---
+
+## Verified Public Checks & Test Results
+
+- **Automated Test Suite (`node --test ".\tests\*.test.mjs"`):** `34/34` passing (`0` failed, `0` skipped), including geometry corner-lock bounds, adaptive anti-tunneling swept verification, planar AR homography registration/loss, precision/lower-domain boundary protection, production HTTPS loopback audit, intercepted browser check, and 5-service real TLS socket rehearsal.
+- **Cross-Origin Partner Checks (`scripts/check_partner.mjs`):** `OK` for `orbus_case_adapter`, `acc_venue_adapter`, and `pelican_crate_hub` callable from `https://pivotproof-planner-nu.vercel.app`.
+- **Organizer Stage 1 Conformance (`conformance/check_site.mjs`, no `--local-site`, no `--scripted-only`):**
+  - `https://pivotproof-planner-nu.vercel.app/route_planner` -> **PASS** (`S1`, `S2 HTTPS`, `M1–M5`, `L1`, `N1–N12`, `F1`, `R1`, `P1`, `P2 real model -> pivotproof-router.vercel.app HTTP 200`, `P3–P6`)
+  - `https://pivotproof-orbus.vercel.app/orbus_case_adapter` -> **PASS** (`P2` HTTP 200 via `pivotproof-router.vercel.app`)
+  - `https://pivotproof-acc.vercel.app/acc_venue_adapter` -> **PASS** (`P2` HTTP 200 via `pivotproof-router.vercel.app`)
+  - `https://pivotproof-pelican.vercel.app/pelican_crate_hub` -> **PASS** (`P2` HTTP 200 via `pivotproof-router.vercel.app`)
+  - *(Note: Setting `CONFORMANCE_OTARI_API_KEY` locally additionally exercises the optional Otari BYOK check.)*
+- **Fresh-Browser Public Walkthrough (`scripts/verify_live_vercel.mjs`):** **PASS** against `https://pivotproof-planner-nu.vercel.app/` (`0` loopback requests, `0` console errors) verifying consent, provenance, declined-peer stale-data purge, unfamiliar Pelican 0550 switch, `"Remeasure this span"` (`47.18"` `[46.89" .. 47.47"]`), and `3.92 in @ 1:12` refinement (`47.04"` `[46.98" .. 47.1"]` -> `"Demonstrated across stated interval"`) + continuous path replay.
+
+---
+
+## Local Startup, Build & Verification Commands
+
+Start all five local services from [`deployment-config.json`](./deployment-config.json):
 
 ```powershell
 node .\scripts\start_all.mjs
 ```
 
-Or switch all five origins/manifests/compiled networks/CORS allowlists from a custom deployment config file (including production HTTPS profiles — see [`DEPLOYMENT_AND_CONFORMANCE.md`](./DEPLOYMENT_AND_CONFORMANCE.md)):
+Build and validate a custom deployment configuration (e.g., [`deployment-config.vercel.json`](./deployment-config.vercel.json) or [`deployment-config.production.example.json`](./deployment-config.production.example.json)):
 
 ```powershell
-node .\scripts\apply_deployment.mjs --config .\deployment-config.production.example.json --out-dir .\dist-prod --audit-no-loopback
+node .\scripts\apply_deployment.mjs --config .\deployment-config.vercel.json --out-dir .\dist-prod --audit-no-loopback
 ```
 
-Or start each local default service individually in separate terminals:
+Deploy all five services to Vercel Hobby:
 
 ```powershell
-node .\router\local-router.mjs
-node .\scripts\serve_site.mjs .\planner --host 127.0.0.1 --port 8080 --open-as 127.0.0.1
-node .\scripts\serve_site.mjs .\publishers\orbus-case-adapter --host 127.0.0.1 --port 8081 --open-as localhost
-node .\scripts\serve_site.mjs .\publishers\acc-venue-adapter --host ::1 --port 8083
-node .\scripts\serve_site.mjs .\publishers\pelican-crate-hub --host 127.0.0.1 --port 8084 --open-as localhost
+node .\scripts\deploy_vercel.mjs
 ```
 
-Open in browser:
-- **Planner:** `http://127.0.0.1:8080/`
-- **Case Supplier Adapter (Team-Operated):** `http://localhost:8081/`
-- **Venue Historical Adapter (Team-Operated):** `http://[::1]:8083/`
-- **External 3rd Case Publisher (Contract `pivotproof-case-supplier/v1`):** `http://localhost:8084/` (Network URL: `http://localhost:8084/pelican_crate_hub`)
-
-## Tests, Walkthrough & Conformance Checks
+Run tests and walkthroughs:
 
 ```powershell
 node --test ".\tests\*.test.mjs"
 node .\scripts\verify_walkthrough.mjs
-node .\scripts\build_network.mjs .\planner\route_planner.hocon --manifest .\planner\agent-manifest.json --check
-node .\scripts\build_network.mjs .\publishers\orbus-case-adapter\orbus_case_adapter.hocon --manifest .\publishers\orbus-case-adapter\agent-manifest.json --check
-node .\scripts\build_network.mjs .\publishers\acc-venue-adapter\acc_venue_adapter.hocon --manifest .\publishers\acc-venue-adapter\agent-manifest.json --check
-node .\scripts\build_network.mjs .\publishers\pelican-crate-hub\pelican_crate_hub.hocon --manifest .\publishers\pelican-crate-hub\agent-manifest.json --check
+node .\scripts\verify_live_vercel.mjs
 ```
+
+---
+
+## Licensing & Attribution
+
+- **Original PivotProof Code ([`LICENSE`](./LICENSE)):** Licensed under the **MIT License** (`Copyright (c) 2026 Jyotirmoy Santra and PivotProof Contributors`). This covers the route geometry engine (`planner/geometry.js`), coordinator UI and AR planar tracker (`planner/state.js`, `planner/app.js`, `planner/viewer.js`, `planner/ar-tracker.js`), team-operated publisher adapters (`publishers/`), deterministic OpenAI-compatible router (`router/local-router.mjs`), deployment/verification scripts (`scripts/`), and tests (`tests/`).
+- **Third-Party Browser Runtime (`Apache License 2.0`):** The bundled Cognizant / `nsdeploy` Open Agentic Web browser runtime in [`planner/runtime/`](./planner/runtime/), `publishers/*/runtime/`, and [`runtime/`](./runtime/) retains its upstream **Apache License, Version 2.0** (`runtime/LICENSE.txt`) and modification notices (`planner/runtime/README.md`).
+- **Source Documentation Attribution:** Product and venue specification figures preserve original source URLs, retrieval dates, and explicit labels (`team-operated adapter` / `historical April 2023 record` for Orbus OCF, Pelican 0550, and Albany Capital Center / Lucky Leaf Expo 2023).
