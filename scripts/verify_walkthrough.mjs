@@ -19,6 +19,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 import timers from "node:timers/promises";
@@ -31,13 +33,20 @@ const chromeProfile = mkdtempSync(path.join(os.tmpdir(), "pivotproof-t05-walkthr
 const ssIdx = process.argv.indexOf("--screenshots-dir");
 const screenshotsDir = ssIdx >= 0 ? path.resolve(process.argv[ssIdx + 1]) : null;
 
+function httpProbe(url, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const parsed = new URL(url);
+    const mod = parsed.protocol === "https:" ? https : http;
+    const req = mod.get({ hostname: parsed.hostname.replace(/^\[|\]$/g, ""), port: parsed.port || (parsed.protocol === "https:" ? 443 : 80), path: `${parsed.pathname}${parsed.search}`, timeout: timeoutMs }, (res) => { res.resume(); resolve(res.statusCode >= 200 && res.statusCode < 300); });
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+    req.on("error", () => resolve(false));
+  });
+}
+
 async function waitForHttp(url, timeoutMs = 10000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    try {
-      const r = await fetch(url);
-      if (r.ok) return true;
-    } catch {}
+    if (await httpProbe(url)) return true;
     await timers.setTimeout(150);
   }
   throw new Error(`Timed out waiting for ${url}`);
