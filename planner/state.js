@@ -243,10 +243,17 @@ function venueIdentityKey(network, url) {
   return `${network || ""}|${url || ""}`;
 }
 
+function clearRawInputs(state, keys) {
+  for (const key of keys) {
+    if (key in state.rawInputs) state.rawInputs[key] = null;
+  }
+}
+
 function clearVenueDerivedState(state, reason) {
   state.doorway = { widthIn: null, heightIn: null };
   state.corridor = { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null };
   state.observationMeta = { doorway: null, approachWidthIn: null, afterWidthIn: null };
+  clearRawInputs(state, ["doorWidthIn", "doorHeightIn", "approachWidthIn", "afterWidthIn"]);
   state.provenance.doorway = reason;
   state.provenance.approachWidthIn = reason;
   state.provenance.afterWidthIn = reason;
@@ -274,6 +281,7 @@ function clearPeerSourcedCorridor(state, reason) {
     if (!isPeerSourcedMeta(state.observationMeta?.[key], state.provenance?.[key])) continue;
     state.corridor[key] = null;
     state.observationMeta[key] = null;
+    clearRawInputs(state, [key]);
     state.provenance[key] = reason;
   }
 }
@@ -1375,6 +1383,7 @@ export class RoutePlannerApp {
               sourceKind: "cognizant-peer",
               sourceLabel: `${network} (${venueName}; ${recordLabel})`,
             };
+            clearRawInputs(s, ["doorWidthIn", "doorHeightIn"]);
             s.provenance.doorway = `Consented peer fetch from ${network} (${venueName}; ${recordLabel}: ${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)}) at ${now}`;
           } else if (venueChanged) {
             s.observationMeta.doorway = null;
@@ -1396,10 +1405,12 @@ export class RoutePlannerApp {
                   uncertaintyIn: 0,
                   rawInputLabel: null,
                 };
+                clearRawInputs(s, [key]);
                 s.provenance[key] = `Consented peer fetch from ${venueSource}: ${formatInches(peerVal)} at ${now}`;
               } else if (s.scenarioMode === "real-records" || !userManual) {
                 s.corridor[key] = null;
                 s.observationMeta[key] = null;
+                clearRawInputs(s, [key]);
                 s.provenance[key] = `Not published by ${network} (Missing in ${recordLabel})`;
               }
             }
@@ -1415,6 +1426,7 @@ export class RoutePlannerApp {
           if (!manualDoorway) {
             s.doorway = { widthIn: null, heightIn: null };
             s.observationMeta.doorway = null;
+            clearRawInputs(s, ["doorWidthIn", "doorHeightIn"]);
           }
           s.peerStatus.venueConsented = false;
           s.peerStatus.venueVerifiedThisSession = false;

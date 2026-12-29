@@ -473,9 +473,7 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
     // 7. Verify declining a venue peer clears ONLY its peer-sourced measurements while preserving user-provided measurements
     const afterVenueDecline = await evalJS(`(async () => {
       const { RoutePlannerApp } = await import('/state.js');
-      // 1. Verify Harbor venue peer -> supplies peer-sourced doorway (100x86") and W2 (52")
-      RoutePlannerApp.page.selectVenue('harbor_venue_adapter');
-      RoutePlannerApp.page.applyPeerFacts({
+      const harbor = {
         venue: {
           consented: true,
           data: {
@@ -485,36 +483,98 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
             venue: {
               name: 'Harbor Expo',
               doorway: { widthIn: 100, heightIn: 86 },
-              corridor: { approachWidthIn: null, afterWidthIn: 52, ceilingHeightIn: null },
+              corridor: { approachWidthIn: 50, afterWidthIn: 52, ceilingHeightIn: null },
             },
           },
         },
-      });
-      // 2. Coordinator manually measures W1 = 118 cm ("User-provided")
+      };
+      RoutePlannerApp.page.selectVenue('harbor_venue_adapter');
+      const consented = RoutePlannerApp.page.applyPeerFacts(harbor);
+      const consentSnapshot = {
+        approachWidthIn: consented.corridor.approachWidthIn,
+        afterWidthIn: consented.corridor.afterWidthIn,
+        approachRaw: document.getElementById('inp-w1').value,
+        afterRaw: document.getElementById('inp-w2').value,
+      };
       const elW1 = document.getElementById('inp-w1');
       elW1.value = '118';
       elW1.dispatchEvent(new Event('change', { bubbles: true }));
-      // 3. Declining Harbor on re-verification clears ONLY peer-sourced doorway & W2, leaving W1 = 118 cm intact
+      const readLedger = () =>
+        [...document.querySelectorAll('#provenance-rows tr')].map((tr) =>
+          [...tr.querySelectorAll('td')].map((td) => td.textContent.trim())
+        );
       const declined = RoutePlannerApp.page.applyPeerFacts({
         venue: { consented: false, declined: true },
       });
-      return {
+      const declineSnapshot = {
         doorWidthIn: declined.doorway.widthIn,
         afterWidthIn: declined.corridor.afterWidthIn,
         approachRaw: document.getElementById('inp-w1').value,
+        afterInputRaw: document.getElementById('inp-w2').value,
         doorProv: declined.provenance.doorway,
         afterProv: declined.provenance.afterWidthIn,
         approachProv: declined.provenance.approachWidthIn,
         venueMode: declined.peerStatus.venueMode,
+        ledger: readLedger(),
+      };
+      const retried = RoutePlannerApp.page.applyPeerFacts(harbor);
+      return {
+        consentSnapshot,
+        declineSnapshot,
+        retry: {
+          doorWidthIn: retried.doorway.widthIn,
+          approachWidthIn: retried.corridor.approachWidthIn,
+          afterWidthIn: retried.corridor.afterWidthIn,
+          approachRaw: document.getElementById('inp-w1').value,
+          afterRaw: document.getElementById('inp-w2').value,
+          approachProv: retried.provenance.approachWidthIn,
+          afterProv: retried.provenance.afterWidthIn,
+          rawW1: retried.rawInputs.approachWidthIn,
+          rawW2: retried.rawInputs.afterWidthIn,
+          ledger: readLedger(),
+        },
       };
     })()`);
-    assert.equal(afterVenueDecline.venueMode, "cognizant-peer-declined");
-    assert.equal(afterVenueDecline.doorWidthIn, null, "Peer-sourced doorway must clear when venue is declined");
-    assert.equal(afterVenueDecline.afterWidthIn, null, "Peer-sourced W2 must clear when venue is declined");
-    assert.equal(afterVenueDecline.approachRaw, "118", "User-provided W1 must be preserved");
-    assert.match(afterVenueDecline.doorProv, /UNRESOLVED/);
-    assert.match(afterVenueDecline.afterProv, /UNRESOLVED/);
-    assert.match(afterVenueDecline.approachProv, /User-provided/);
+    assert.equal(afterVenueDecline.consentSnapshot.approachWidthIn, 50);
+    assert.equal(afterVenueDecline.consentSnapshot.afterWidthIn, 52);
+    assert.equal(Number(afterVenueDecline.consentSnapshot.approachRaw), 127);
+    assert.equal(Number(afterVenueDecline.consentSnapshot.afterRaw), 132.08);
+    assert.equal(afterVenueDecline.declineSnapshot.venueMode, "cognizant-peer-declined");
+    assert.equal(afterVenueDecline.declineSnapshot.doorWidthIn, null, "Peer-sourced doorway must clear when venue is declined");
+    assert.equal(afterVenueDecline.declineSnapshot.afterWidthIn, null, "Peer-sourced W2 must clear when venue is declined");
+    assert.equal(afterVenueDecline.declineSnapshot.approachRaw, "118", "User-provided W1 must be preserved");
+    assert.equal(afterVenueDecline.declineSnapshot.afterInputRaw, "", "Peer-sourced W2 input must clear");
+    assert.match(afterVenueDecline.declineSnapshot.doorProv, /UNRESOLVED/);
+    assert.match(afterVenueDecline.declineSnapshot.afterProv, /UNRESOLVED/);
+    assert.match(afterVenueDecline.declineSnapshot.approachProv, /User-provided/);
+    // Rendered provenance ledger checks on decline
+    const declineByFact = Object.fromEntries(afterVenueDecline.declineSnapshot.ledger.map((r) => [r[0], r]));
+    assert.match(declineByFact["Doorway Clear Span (D-W × D-H)"][1], /UNRESOLVED/);
+    assert.match(declineByFact["Doorway Clear Span (D-W × D-H)"][2], /DECLINED \/ UNRESOLVED/);
+    assert.equal(declineByFact["Hallway Before the Turn (H1)"][1], "118 cm");
+    assert.match(declineByFact["Hallway Before the Turn (H1)"][2], /User-provided/);
+    assert.match(declineByFact["Hallway After the Turn (H2)"][1], /UNRESOLVED/);
+    assert.match(declineByFact["Hallway After the Turn (H2)"][2], /DECLINED \/ UNRESOLVED/);
+
+    assert.equal(afterVenueDecline.retry.doorWidthIn, 100);
+    assert.equal(afterVenueDecline.retry.approachWidthIn, 50);
+    assert.equal(afterVenueDecline.retry.afterWidthIn, 52);
+    assert.equal(Number(afterVenueDecline.retry.approachRaw), 127, "Retry must refresh the W1 input after a manual override");
+    assert.equal(Number(afterVenueDecline.retry.afterRaw), 132.08);
+    assert.equal(afterVenueDecline.retry.rawW1, null, "Peer-sourced W1 must clear the stale raw input");
+    assert.equal(afterVenueDecline.retry.rawW2, null, "Peer-sourced W2 must clear the stale raw input");
+    assert.match(afterVenueDecline.retry.approachProv, /Consented peer fetch/);
+    assert.match(afterVenueDecline.retry.afterProv, /Consented peer fetch/);
+    // Rendered provenance ledger checks on retry consent
+    const retryByFact = Object.fromEntries(afterVenueDecline.retry.ledger.map((r) => [r[0], r]));
+    assert.match(retryByFact["Doorway Clear Span (D-W × D-H)"][1], /254 cm × 218\.44 cm/);
+    assert.match(retryByFact["Doorway Clear Span (D-W × D-H)"][2], /harbor_venue_adapter.*CONSENTED/);
+    assert.equal(retryByFact["Hallway Before the Turn (H1)"][1], "127 cm");
+    assert.match(retryByFact["Hallway Before the Turn (H1)"][2], /harbor_venue_adapter/);
+    assert.match(retryByFact["Hallway Before the Turn (H1)"][3], /Consented peer fetch/);
+    assert.equal(retryByFact["Hallway After the Turn (H2)"][1], "132.08 cm");
+    assert.match(retryByFact["Hallway After the Turn (H2)"][2], /harbor_venue_adapter/);
+    assert.match(retryByFact["Hallway After the Turn (H2)"][3], /Consented peer fetch/);
 
     // Check keyboard toggle of Technical details <summary>
     await evalJS(`document.querySelector('#technical-details > summary').focus()`);

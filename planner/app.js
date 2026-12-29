@@ -1421,6 +1421,22 @@ class PlannerUI {
         const dims = `${formatLengthInUnit(c.lengthIn, unit, bundle.rawInputs?.customLength?.unit === unit ? bundle.rawInputs.customLength.num : null)} × ${formatLengthInUnit(c.widthIn, unit, bundle.rawInputs?.customWidth?.unit === unit ? bundle.rawInputs.customWidth.num : null)} × ${formatLengthInUnit(c.heightIn, unit, bundle.rawInputs?.customHeight?.unit === unit ? bundle.rawInputs.customHeight.num : null)}`;
         return `${dims} (${c.name})${c.isCustom ? " [User-provided]" : ""}`;
       };
+      const doorMetaKind = bundle.observationMeta?.doorway?.sourceKind || "";
+      const doorIsManual = doorMetaKind.startsWith("coordinator-manual");
+      const doorValue =
+        !bundle.peerStatus.venueConsented && !doorIsManual
+          ? "UNRESOLVED (Peer Denied)"
+          : `${formatLengthInUnit(bundle.doorway.widthIn, unit, bundle.rawInputs?.doorWidthIn?.unit === unit ? bundle.rawInputs.doorWidthIn.num : null)} × ${formatLengthInUnit(bundle.doorway.heightIn, unit, bundle.rawInputs?.doorHeightIn?.unit === unit ? bundle.rawInputs.doorHeightIn.num : null)}`;
+      const doorSource = doorIsManual
+        ? "User-provided delivery input"
+        : isExample ||
+            doorMetaKind === "cognizant-peer" ||
+            bundle.peerStatus.venueMode === "cognizant-peer-verified" ||
+            !bundle.peerStatus.venueConsented
+          ? bundle.peerStatus.venuePublisher
+          : "Blank / Not entered";
+      const w1Unresolved = String(bundle.provenance.approachWidthIn || "").startsWith("UNRESOLVED");
+      const w2Unresolved = String(bundle.provenance.afterWidthIn || "").startsWith("UNRESOLVED");
       const rows = [
         {
           fact: "Shipping Case Dimensions",
@@ -1430,10 +1446,8 @@ class PlannerUI {
         },
         {
           fact: "Doorway Clear Span (D-W × D-H)",
-          value: bundle.peerStatus.venueConsented
-            ? `${formatLengthInUnit(bundle.doorway.widthIn, unit, bundle.rawInputs?.doorWidthIn?.unit === unit ? bundle.rawInputs.doorWidthIn.num : null)} × ${formatLengthInUnit(bundle.doorway.heightIn, unit, bundle.rawInputs?.doorHeightIn?.unit === unit ? bundle.rawInputs.doorHeightIn.num : null)}`
-            : "UNRESOLVED (Peer Denied)",
-          source: !isExample ? "User-provided delivery input" : bundle.peerStatus.venuePublisher,
+          value: doorValue,
+          source: doorSource,
           detail: bundle.provenance.doorway,
         },
         {
@@ -1445,9 +1459,11 @@ class PlannerUI {
           ),
           source:
             bundle.corridor.approachWidthIn == null
-              ? isExample || bundle.peerStatus.venueMode === "cognizant-peer-verified"
-                ? "Missing from selected venue record"
-                : "Missing / Unknown"
+              ? w1Unresolved
+                ? bundle.peerStatus.venuePublisher
+                : isExample || bundle.peerStatus.venueMode === "cognizant-peer-verified"
+                  ? "Missing from selected venue record"
+                  : "Missing / Unknown"
               : bundle.observationMeta?.approachWidthIn?.sourceLabel ||
                 (!isExample ? "User-provided measurement" : "Coordinator Observation"),
           detail: bundle.provenance.approachWidthIn,
@@ -1456,11 +1472,15 @@ class PlannerUI {
           fact: "Hallway After the Turn (H2)",
           value:
             bundle.corridor.afterWidthIn == null
-              ? "NOT OBSERVED (Unknown)"
+              ? w2Unresolved
+                ? "UNRESOLVED (Peer Denied)"
+                : "NOT OBSERVED (Unknown)"
               : `${formatLengthInUnit(bundle.corridor.afterWidthIn, unit, bundle.rawInputs?.afterWidthIn?.unit === unit ? bundle.rawInputs.afterWidthIn.num : null)}${bundle.observationMeta?.afterWidthIn?.uncertaintyIn ? ` (±${bundle.observationMeta.afterWidthIn.uncertaintyIn.toFixed(2)}")` : ""}`,
           source:
             bundle.corridor.afterWidthIn == null
-              ? "Not observed (Required line only)"
+              ? w2Unresolved
+                ? bundle.peerStatus.venuePublisher
+                : "Not observed (Required line only)"
               : bundle.observationMeta?.afterWidthIn?.sourceLabel || "Coordinator Observation",
           detail: bundle.provenance.afterWidthIn,
         },
