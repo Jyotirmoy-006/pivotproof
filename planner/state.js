@@ -203,6 +203,25 @@ function clearVenueDerivedState(state, reason) {
   state.peerStatus.venueVerifiedThisSession = false;
 }
 
+function clearPeerSourcedCorridor(state, reason) {
+  for (const key of ["approachWidthIn", "afterWidthIn"]) {
+    const peerSourced =
+      state.observationMeta?.[key]?.sourceKind === "cognizant-peer" ||
+      String(state.provenance?.[key] || "").startsWith("Consented peer fetch from ");
+    if (!peerSourced) continue;
+    state.corridor[key] = null;
+    state.observationMeta[key] = null;
+    state.provenance[key] = reason;
+  }
+}
+
+function recordLabelForType(recordType) {
+  if (!recordType) return null;
+  if (recordType === "historical") return "HISTORICAL record";
+  if (recordType === "current") return "CURRENT record";
+  return recordType;
+}
+
 export class RoutePlannerApp {
   static listeners = new Set();
 
@@ -996,10 +1015,12 @@ export class RoutePlannerApp {
           s.peerStatus.venueRecordLabel && s.peerStatus.venueRecordLabel !== "Not fetched"
             ? s.peerStatus.venueRecordLabel
             : null;
+        const declaredRecordType = consented ? data.recordType || null : null;
         const recordType =
-          (consented && data.recordType) || priorRecordType || (historical ? "historical" : "current");
+          declaredRecordType || priorRecordType || (historical ? "historical" : "current");
         const recordLabel =
           (consented && data.historicalLabel) ||
+          recordLabelForType(declaredRecordType) ||
           priorRecordLabel ||
           (historical ? "HISTORICAL record" : "CURRENT record");
         const adapterNote =
@@ -1079,7 +1100,9 @@ export class RoutePlannerApp {
               : "Receiving Venue peer network was unavailable or unreachable.");
           const failTag = venue.declined ? "DECLINED / UNRESOLVED" : "UNAVAILABLE / UNRESOLVED";
           s.peerStatus.venuePublisher = `${network} (${venueUrl}) — ${failTag}`;
-          s.provenance.doorway = `UNRESOLVED — ${s.peerStatus.venueError}`;
+          const unresolved = `UNRESOLVED — ${s.peerStatus.venueError}`;
+          clearPeerSourcedCorridor(s, unresolved);
+          s.provenance.doorway = unresolved;
         }
       }
 

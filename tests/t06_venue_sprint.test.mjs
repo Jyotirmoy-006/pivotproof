@@ -281,6 +281,13 @@ test("T06 declining Harbor consent keeps it selected and a retry applies its fac
   assert.equal(selected.venueSelection, "harbor_venue_adapter");
   assert.equal(selected.peerStatus.venueUrl, "http://localhost:8085/harbor_venue_adapter");
   assert.match(selected.peerStatus.venueName, /Harbor/);
+  assert.equal(selected.peerStatus.venueRecordType, "synthetic-template-example");
+  assert.equal(selected.peerStatus.venueRecordLabel, "synthetic-template-example");
+  assert.doesNotMatch(selected.peerStatus.venueRecordLabel, /Albany|HISTORICAL/);
+  assert.equal(selected.corridor.approachWidthIn, 50);
+  assert.equal(selected.corridor.afterWidthIn, 52);
+  assert.equal(selected.observationMeta.approachWidthIn.sourceKind, "cognizant-peer");
+  assert.equal(selected.observationMeta.afterWidthIn.sourceKind, "cognizant-peer");
 
   const declined = RoutePlannerApp.page.applyPeerFacts({
     venue: { consented: false, declined: true },
@@ -291,17 +298,29 @@ test("T06 declining Harbor consent keeps it selected and a retry applies its fac
   assert.match(declined.peerStatus.venueName, /Harbor/);
   assert.equal(declined.peerStatus.venueMode, "cognizant-peer-declined");
   assert.equal(declined.peerStatus.venueConsented, false);
+  assert.equal(declined.peerStatus.venueRecordLabel, "synthetic-template-example");
   assert.match(declined.provenance.doorway, /UNRESOLVED/);
+  assert.equal(declined.corridor.approachWidthIn, null);
+  assert.equal(declined.corridor.afterWidthIn, null);
+  assert.equal(declined.observationMeta.approachWidthIn, null);
+  assert.equal(declined.observationMeta.afterWidthIn, null);
+  assert.match(declined.provenance.approachWidthIn, /UNRESOLVED/);
+  assert.match(declined.provenance.afterWidthIn, /UNRESOLVED/);
+  assert.doesNotMatch(declined.provenance.approachWidthIn, /Consented peer fetch/);
+  assert.doesNotMatch(declined.provenance.afterWidthIn, /Consented peer fetch/);
 
   const retried = RoutePlannerApp.page.applyPeerFacts({
     venue: { consented: true, data: harborVenueFacts() },
   });
   assert.equal(retried.venueSelection, "harbor_venue_adapter");
   assert.equal(retried.peerStatus.venueMode, "cognizant-peer-verified");
+  assert.equal(retried.peerStatus.venueRecordLabel, "synthetic-template-example");
   assert.equal(retried.doorway.widthIn, 100);
   assert.equal(retried.doorway.heightIn, 86);
   assert.equal(retried.corridor.approachWidthIn, 50);
   assert.equal(retried.corridor.afterWidthIn, 52);
+  assert.equal(retried.observationMeta.approachWidthIn.sourceKind, "cognizant-peer");
+  assert.equal(retried.observationMeta.afterWidthIn.sourceKind, "cognizant-peer");
 });
 
 test("T06 an unavailable Harbor peer keeps it selected", () => {
@@ -316,7 +335,16 @@ test("T06 an unavailable Harbor peer keeps it selected", () => {
   assert.match(unavailable.peerStatus.venueName, /Harbor/);
   assert.equal(unavailable.peerStatus.venueMode, "cognizant-peer-unavailable");
   assert.equal(unavailable.peerStatus.venueConsented, false);
+  assert.equal(unavailable.peerStatus.venueRecordLabel, "synthetic-template-example");
   assert.match(unavailable.peerStatus.venueError, /unavailable/);
+  assert.equal(unavailable.corridor.approachWidthIn, null);
+  assert.equal(unavailable.corridor.afterWidthIn, null);
+  assert.equal(unavailable.observationMeta.approachWidthIn, null);
+  assert.equal(unavailable.observationMeta.afterWidthIn, null);
+  assert.match(unavailable.provenance.approachWidthIn, /UNRESOLVED/);
+  assert.match(unavailable.provenance.afterWidthIn, /UNRESOLVED/);
+  assert.doesNotMatch(unavailable.provenance.approachWidthIn, /Consented peer fetch/);
+  assert.doesNotMatch(unavailable.provenance.afterWidthIn, /Consented peer fetch/);
 });
 
 test("T06 restoring a session then refreshing only the venue keeps the supplier unverified", () => {
