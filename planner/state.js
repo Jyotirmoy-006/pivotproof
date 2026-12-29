@@ -11,6 +11,18 @@ import {
   SUPPORTED_CORRIDOR_DOMAIN,
 } from "./geometry.js";
 import { DEPLOYMENT_CONFIG } from "./deployment-config.js";
+import {
+  buildSessionSnapshot,
+  clearSessionFromStorage,
+  getSessionStorage,
+  parseSessionPayload,
+  readSessionFromStorage,
+  saveSessionToStorage,
+  sessionNeedsPeerReverification,
+  sessionPeerOrigins,
+  SESSION_SCHEMA,
+  SESSION_STORAGE_KEY,
+} from "./session.js";
 
 export const STATIC_REAL_CASES = [
   {
@@ -157,7 +169,7 @@ export function createFreshCustomSnapshot() {
     orientation: "flat-casters",
     doorway: { widthIn: null, heightIn: null },
     corridor: { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null },
-    observationMeta: { approachWidthIn: null, afterWidthIn: null },
+    observationMeta: { doorway: null, approachWidthIn: null, afterWidthIn: null },
     rawInputs: {
       customLength: null,
       customWidth: null,
@@ -181,10 +193,103 @@ function cloneSnapshot(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
+function venueNetworkFromUrl(rawUrl) {
+  try {
+    const parts = new URL(rawUrl).pathname.split("/").filter(Boolean);
+    return parts[parts.length - 1] || "venue_adapter";
+  } catch {
+    return "venue_adapter";
+  }
+}
+
+function defaultVenueOption() {
+  const network = venueNetworkFromUrl(DEPLOYMENT_CONFIG.venueNetworkUrl);
+  return {
+    network,
+    origin: DEPLOYMENT_CONFIG.venueOrigin,
+    url: DEPLOYMENT_CONFIG.venueNetworkUrl,
+    label: REAL_VENUE_RECORD.name,
+    frontMan: `${network}_specialist`,
+    isDefault: true,
+  };
+}
+
+function configuredVenueOptions() {
+  const options = [defaultVenueOption()];
+  const seen = new Set(options.map((option) => option.network));
+  for (const venue of DEPLOYMENT_CONFIG.additionalVenues || []) {
+    if (!venue?.network || seen.has(venue.network)) continue;
+    seen.add(venue.network);
+    options.push({
+      network: venue.network,
+      origin: venue.origin || (() => {
+        try {
+          return new URL(venue.url).origin;
+        } catch {
+          return "";
+        }
+      })(),
+      url: venue.url,
+      label: venue.label || `${venue.network} (Team-Operated Venue Adapter)`,
+      frontMan: venue.frontMan,
+      isDefault: false,
+    });
+  }
+  return options;
+}
+
+function venueIdentityKey(network, url) {
+  return `${network || ""}|${url || ""}`;
+}
+
+function clearVenueDerivedState(state, reason) {
+  state.doorway = { widthIn: null, heightIn: null };
+  state.corridor = { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null };
+  state.observationMeta = { doorway: null, approachWidthIn: null, afterWidthIn: null };
+  state.provenance.doorway = reason;
+  state.provenance.approachWidthIn = reason;
+  state.provenance.afterWidthIn = reason;
+  state.peerStatus.venueConsented = false;
+  state.peerStatus.venueMode = "awaiting-consent";
+  state.peerStatus.venueVerifiedThisSession = false;
+}
+
+function isPeerSourcedMeta(meta, provenanceText) {
+  return (
+    meta?.sourceKind === "cognizant-peer" ||
+    String(provenanceText || "").startsWith("Consented peer fetch from ")
+  );
+}
+
+function isUserProvidedMeta(meta, provenanceText) {
+  return (
+    String(meta?.sourceKind || "").startsWith("coordinator-manual") ||
+    String(provenanceText || "").startsWith("User-provided")
+  );
+}
+
+function clearPeerSourcedCorridor(state, reason) {
+  for (const key of ["approachWidthIn", "afterWidthIn"]) {
+    if (!isPeerSourcedMeta(state.observationMeta?.[key], state.provenance?.[key])) continue;
+    state.corridor[key] = null;
+    state.observationMeta[key] = null;
+    state.provenance[key] = reason;
+  }
+}
+
+function recordLabelForType(recordType) {
+  if (!recordType) return null;
+  if (recordType === "historical") return "HISTORICAL record";
+  if (recordType === "current") return "CURRENT record";
+  return recordType;
+}
+
 export class RoutePlannerApp {
   static listeners = new Set();
 
   static _savedCustom = createFreshCustomSnapshot();
+
+  static pendingSavedSession = null;
 
   static state = {
     workflowMode: "custom", // "custom" ("Check my delivery") | "example" ("Try an example")
@@ -194,6 +299,7 @@ export class RoutePlannerApp {
     caseSourceMode: "supplier", // "supplier" | "custom"
     customCase: cloneSnapshot(createFreshCustomSnapshot().customCase),
     rawInputs: cloneSnapshot(createFreshCustomSnapshot().rawInputs),
+    venueSelection: defaultVenueOption().network,
     supplierPeer: {
       mode: "default-orbus", // "default-orbus" | "external-link"
       url: DEPLOYMENT_CONFIG.supplierNetworkUrl,
@@ -231,6 +337,16 @@ export class RoutePlannerApp {
       venueError: null,
       supplierPublisher: "Orbus OCF Case Adapter (pending live Cognizant peer consent)",
       venuePublisher: "User-provided route measurements (or verify venue peer)",
+      venueNetwork: defaultVenueOption().network,
+      venueUrl: DEPLOYMENT_CONFIG.venueNetworkUrl,
+      venueName: REAL_VENUE_RECORD.name,
+      venueRecordType: "historical",
+      venueRecordLabel: REAL_VENUE_RECORD.historicalLabel,
+      venueHistorical: true,
+      venueAdapterNotice: "Team-operated venue adapter",
+      supplierVerifiedThisSession: true,
+      venueVerifiedThisSession: true,
+      verificationFreshness: "not-required",
       lastPeerSyncAt: null,
     },
     provenance: {
@@ -240,6 +356,20 @@ export class RoutePlannerApp {
       afterWidthIn: "Blank — enter hallway width after the turn.",
     },
     peerTraceEvents: [],
+    session: {
+      schema: SESSION_SCHEMA,
+      storageKey: SESSION_STORAGE_KEY,
+      storageAvailable: false,
+      autoSaveEnabled: false,
+      savedAt: null,
+      pendingSavedAt: null,
+      restoredAt: null,
+      source: null,
+      livePeerVerificationRequired: false,
+      livePeerVerificationAt: null,
+      peerOrigins: [],
+      lastError: null,
+    },
     version: 1,
   };
 
@@ -276,6 +406,129 @@ export class RoutePlannerApp {
         console.error("Subscriber failed", err);
       }
     }
+    if (RoutePlannerApp.state.session.autoSaveEnabled) {
+      RoutePlannerApp.persistSession({ silent: true });
+    }
+  }
+
+  /**
+   * Detect a saved session without applying it. Autosave stays paused until the
+   * visitor resumes or discards it, so a fresh page load cannot overwrite it.
+   */
+  static initSession() {
+    const storage = getSessionStorage();
+    const s = RoutePlannerApp.state.session;
+    s.storageAvailable = Boolean(storage);
+    const saved = readSessionFromStorage(storage);
+    if (saved.ok) {
+      RoutePlannerApp.pendingSavedSession = saved.snapshot;
+      s.pendingSavedAt = saved.snapshot.savedAt || null;
+      s.savedAt = s.pendingSavedAt;
+      s.autoSaveEnabled = false;
+      s.lastError = null;
+    } else {
+      RoutePlannerApp.pendingSavedSession = null;
+      s.pendingSavedAt = null;
+      s.autoSaveEnabled = Boolean(storage);
+      s.lastError = storage && saved.reason && saved.reason !== "No saved session found." ? saved.reason : null;
+    }
+    return {
+      ok: true,
+      storageAvailable: Boolean(storage),
+      hasSavedSession: Boolean(saved.ok),
+      savedAt: s.pendingSavedAt,
+      reason: saved.reason || null,
+    };
+  }
+
+  static persistSession({ silent = false } = {}) {
+    const s = RoutePlannerApp.state.session;
+    const storage = getSessionStorage();
+    s.storageAvailable = Boolean(storage);
+    if (!storage) {
+      s.lastError = "localStorage is unavailable in this browser context.";
+      return { ok: false, reason: s.lastError };
+    }
+    const snapshot = buildSessionSnapshot(RoutePlannerApp.state);
+    const res = saveSessionToStorage(storage, snapshot);
+    if (res.ok) {
+      s.savedAt = snapshot.savedAt;
+      s.lastError = null;
+    } else if (!silent) {
+      s.lastError = res.reason;
+    }
+    return res;
+  }
+
+  static applySessionSnapshot(snapshot, { source = "import" } = {}) {
+    const s = RoutePlannerApp.state;
+    const now = new Date().toISOString();
+    s.workflowMode =
+      snapshot.workflowMode ||
+      (snapshot.scenarioMode === "custom-delivery" ? "custom" : "example");
+    s.scenarioMode = snapshot.scenarioMode;
+    s.scenarioLabel = snapshot.scenarioLabel || s.scenarioLabel;
+    s.unitSystem = snapshot.unitSystem || "in";
+    s.caseSourceMode = snapshot.caseSourceMode || "supplier";
+    if (snapshot.customCase && typeof snapshot.customCase === "object") {
+      s.customCase = cloneSnapshot(snapshot.customCase);
+    }
+    if (snapshot.rawInputs && typeof snapshot.rawInputs === "object") {
+      s.rawInputs = cloneSnapshot(snapshot.rawInputs);
+    }
+    s.cases = Array.isArray(snapshot.cases) ? snapshot.cases : s.cases;
+    s.activeCaseId =
+      snapshot.activeCaseId && s.cases.some((c) => c.id === snapshot.activeCaseId)
+        ? snapshot.activeCaseId
+        : s.cases[0]?.id ?? null;
+    s.supplierPeer = { ...s.supplierPeer, ...(snapshot.supplierPeer || {}) };
+    s.orientation = snapshot.orientation;
+    s.doorway = {
+      widthIn: snapshot.doorway?.widthIn ?? null,
+      heightIn: snapshot.doorway?.heightIn ?? null,
+    };
+    s.corridor = {
+      approachWidthIn: snapshot.corridor?.approachWidthIn ?? null,
+      afterWidthIn: snapshot.corridor?.afterWidthIn ?? null,
+      ceilingHeightIn: snapshot.corridor?.ceilingHeightIn ?? null,
+    };
+    s.observationMeta = {
+      doorway: snapshot.observationMeta?.doorway ?? null,
+      approachWidthIn: snapshot.observationMeta?.approachWidthIn ?? null,
+      afterWidthIn: snapshot.observationMeta?.afterWidthIn ?? null,
+    };
+    s.tolerances = {
+      sideClearanceIn: Number(snapshot.tolerances?.sideClearanceIn ?? 0.5),
+      topClearanceIn: Number(snapshot.tolerances?.topClearanceIn ?? 0.5),
+    };
+    s.peerStatus = { ...snapshot.peerStatus };
+    const options = configuredVenueOptions();
+    const restoredVenue =
+      options.find((option) => option.network === s.peerStatus.venueNetwork) ||
+      options.find((option) => option.network === snapshot.venueSelection) ||
+      options[0];
+    s.venueSelection = restoredVenue.network;
+    s.peerStatus.venueNetwork = s.peerStatus.venueNetwork || restoredVenue.network;
+    s.peerStatus.venueUrl = s.peerStatus.venueUrl || restoredVenue.url;
+    s.peerStatus.venueName = s.peerStatus.venueName || restoredVenue.label;
+    s.provenance = { ...snapshot.provenance };
+    s.peerTraceEvents = [];
+
+    const needsReverify = sessionNeedsPeerReverification(snapshot);
+    s.peerStatus.supplierVerifiedThisSession = !needsReverify;
+    s.peerStatus.venueVerifiedThisSession = !needsReverify;
+    s.session.restoredAt = now;
+    s.session.savedAt = snapshot.savedAt || null;
+    s.session.pendingSavedAt = null;
+    s.session.source = source;
+    s.session.livePeerVerificationRequired = needsReverify;
+    s.session.livePeerVerificationAt = null;
+    s.session.peerOrigins = sessionPeerOrigins(snapshot);
+    s.session.lastError = null;
+    s.peerStatus.verificationFreshness = needsReverify ? "restored-unverified" : "not-required";
+    s.version += 1;
+    RoutePlannerApp._saveCustomSnapshot();
+    return { ok: true, needsReverify, peerOrigins: s.session.peerOrigins };
   }
 
   static getActiveCase() {
@@ -294,6 +547,15 @@ export class RoutePlannerApp {
       s.cases.find((c) => c.id === s.activeCaseId) ||
       s.cases[0]
     );
+  }
+
+  static getVenueOptions() {
+    return configuredVenueOptions();
+  }
+
+  static getSelectedVenue() {
+    const options = configuredVenueOptions();
+    return options.find((option) => option.network === RoutePlannerApp.state.venueSelection) || options[0];
   }
 
   static getEvaluationBundle() {
@@ -322,6 +584,9 @@ export class RoutePlannerApp {
       activeCase,
       evaluation,
       decision,
+      deployment: {
+        additionalVenues: DEPLOYMENT_CONFIG.additionalVenues || [],
+      },
     };
   }
 
@@ -347,6 +612,14 @@ export class RoutePlannerApp {
         caseSourceMode: b.caseSourceMode,
         customCase: { ...b.customCase },
         rawInputs: { ...b.rawInputs },
+        venueSelection: b.venueSelection,
+        selectedVenue: RoutePlannerApp.getSelectedVenue(),
+        venueOptions: configuredVenueOptions().map(({ network, label, url, isDefault }) => ({
+          network,
+          label,
+          url,
+          isDefault,
+        })),
         supplierPeer: { ...b.supplierPeer },
         inferenceMode: { ...b.inferenceMode },
         activeCase: b.activeCase
@@ -385,6 +658,20 @@ export class RoutePlannerApp {
             : null,
         },
         version: b.version,
+        deployment: { ...b.deployment },
+        session: {
+          schema: b.session?.schema,
+          storageAvailable: Boolean(b.session?.storageAvailable),
+          autoSaveEnabled: Boolean(b.session?.autoSaveEnabled),
+          savedAt: b.session?.savedAt ?? null,
+          pendingSavedAt: b.session?.pendingSavedAt ?? null,
+          restoredAt: b.session?.restoredAt ?? null,
+          source: b.session?.source ?? null,
+          livePeerVerificationRequired: Boolean(b.session?.livePeerVerificationRequired),
+          livePeerVerificationAt: b.session?.livePeerVerificationAt ?? null,
+          peerOrigins: b.session?.peerOrigins ?? [],
+          lastError: b.session?.lastError ?? null,
+        },
       };
     },
 
@@ -558,6 +845,33 @@ export class RoutePlannerApp {
       return RoutePlannerApp.page.setScenarioMode(submode);
     },
 
+    selectVenue(network) {
+      const option = configuredVenueOptions().find((venue) => venue.network === network);
+      if (!option) {
+        return { ok: false, reason: `Unknown receiving venue '${network}'.`, field: "venueSelection" };
+      }
+      const s = RoutePlannerApp.state;
+      if (s.venueSelection === option.network && s.peerStatus.venueNetwork === option.network) {
+        return { ok: true, ...RoutePlannerApp.page.getState() };
+      }
+      s.venueSelection = option.network;
+      s.peerStatus.venueNetwork = option.network;
+      s.peerStatus.venueUrl = option.url;
+      s.peerStatus.venueName = option.label;
+      s.peerStatus.venueRecordType = "unknown";
+      s.peerStatus.venueRecordLabel = "Not fetched";
+      s.peerStatus.venueHistorical = false;
+      s.peerStatus.venueAdapterNotice = "";
+      s.peerStatus.venueError = `Selected ${option.label}; awaiting visitor consent and peer fetch.`;
+      s.peerStatus.venuePublisher = `${option.network} (${option.url}) — Awaiting Consent & Fetch`;
+      clearVenueDerivedState(
+        s,
+        `Cleared prior venue measurements. Verify ${option.label} to fetch its doorway and corridor facts.`
+      );
+      s.version += 1;
+      RoutePlannerApp.notify();
+      return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
     setOrientation(orientation) {
       if (!["flat-casters", "upright-edge"].includes(orientation)) {
         return { ok: false, reason: `Unsupported orientation '${orientation}'.` };
@@ -599,17 +913,33 @@ export class RoutePlannerApp {
       s.caseSourceMode = "supplier";
       s.rawInputs = cloneSnapshot(createFreshCustomSnapshot().rawInputs);
       if (mode === "real-records") {
+        const selected = RoutePlannerApp.getSelectedVenue();
         s.scenarioMode = "real-records";
         s.scenarioLabel =
           "Real Published Records (Orbus OCF + Historical Albany Capital Center 2023)";
         if (!hasExternal) s.activeCaseId = "ocf";
-        s.doorway = { widthIn: 114, heightIn: 92 };
-        s.corridor = { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null };
-        s.observationMeta = { approachWidthIn: null, afterWidthIn: null };
-        s.provenance.doorway =
-          "Reference snapshot: Historical ACC 2023 Manual (9'6\"×7'8\" = 114\"×92\"); verify via Cognizant peers.";
-        s.provenance.approachWidthIn = "Not published in ACC 2023 manual (Missing)";
-        s.provenance.afterWidthIn = "Not published in ACC 2023 manual (Missing)";
+        s.peerStatus.venueNetwork = selected.network;
+        s.peerStatus.venueUrl = selected.url;
+        s.peerStatus.venueName = selected.label;
+        if (selected.isDefault) {
+          s.doorway = { widthIn: 114, heightIn: 92 };
+          s.corridor = { approachWidthIn: null, afterWidthIn: null, ceilingHeightIn: null };
+          s.observationMeta = { doorway: null, approachWidthIn: null, afterWidthIn: null };
+          s.provenance.doorway =
+            "Reference snapshot: Historical ACC 2023 Manual (9'6\"×7'8\" = 114\"×92\"); verify via Cognizant peers.";
+          s.provenance.approachWidthIn = "Not published in ACC 2023 manual (Missing)";
+          s.provenance.afterWidthIn = "Not published in ACC 2023 manual (Missing)";
+          s.peerStatus.venueConsented = true;
+          s.peerStatus.venueMode = "public-reference-snapshot";
+          s.peerStatus.venueVerifiedThisSession = true;
+        } else {
+          clearVenueDerivedState(
+            s,
+            `Selected ${selected.label}; verify to fetch its doorway and corridor facts.`
+          );
+          s.peerStatus.venueError = `Selected ${selected.label}; awaiting visitor consent and peer fetch.`;
+          s.peerStatus.venuePublisher = `${selected.network} (${selected.url}) — Awaiting Consent & Fetch`;
+        }
       } else if (mode === "tabletop") {
         s.scenarioMode = "tabletop";
         s.scenarioLabel =
@@ -619,15 +949,23 @@ export class RoutePlannerApp {
         s.doorway = { widthIn: 114, heightIn: 92 };
         s.corridor = { approachWidthIn: 46, afterWidthIn: null, ceilingHeightIn: null };
         s.observationMeta = {
+          doorway: { sourceKind: "preset-test-geometry", sourceLabel: "Tabletop Example Doorway" },
           approachWidthIn: { sourceKind: "preset-test-geometry", sourceLabel: "Tabletop Preset Input", uncertaintyIn: 0 },
           afterWidthIn: null,
         };
         s.provenance.doorway = "Tabletop Example Doorway (114\" × 92\")";
         s.provenance.approachWidthIn = "Tabletop Scenario Input (Test Geometry: 46\")";
         s.provenance.afterWidthIn = "Missing in Tabletop Scenario (Prompting measurement)";
+        s.peerStatus.venueConsented = true;
+        s.peerStatus.venueMode = "tabletop-test-geometry";
+        s.peerStatus.venueVerifiedThisSession = true;
       } else {
         return { ok: false, reason: `Unknown scenario mode '${mode}'.` };
       }
+      s.peerStatus.verificationFreshness =
+        mode === "real-records" && !RoutePlannerApp.getSelectedVenue().isDefault
+          ? "awaiting-consent"
+          : "not-required";
       s.version += 1;
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
@@ -659,6 +997,7 @@ export class RoutePlannerApp {
       s.activeCaseId = null;
       s.peerStatus.supplierConsented = false;
       s.peerStatus.supplierMode = "awaiting-consent";
+      s.peerStatus.supplierVerifiedThisSession = false;
       s.peerStatus.supplierError = "External supplier connected; awaiting visitor consent and peer fetch.";
       s.peerStatus.supplierPublisher = `${cleanUrl} — Awaiting Consent & Fetch`;
       s.provenance.caseDims = `Cleared prior supplier facts. Ready to query ${cleanUrl} after visitor consent.`;
@@ -675,6 +1014,7 @@ export class RoutePlannerApp {
       s.activeCaseId = "ocf";
       s.peerStatus.supplierConsented = true;
       s.peerStatus.supplierMode = "public-reference-snapshot";
+      s.peerStatus.supplierVerifiedThisSession = true;
       s.peerStatus.supplierError = null;
       s.peerStatus.supplierPublisher = "Orbus OCF Case Adapter (pending live Cognizant peer consent)";
       s.provenance.caseDims =
@@ -693,6 +1033,9 @@ export class RoutePlannerApp {
       s.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
       s.peerStatus.supplierConsented = true;
       s.peerStatus.venueConsented = true;
+      s.peerStatus.supplierVerifiedThisSession = true;
+      s.peerStatus.venueVerifiedThisSession = true;
+      s.peerStatus.verificationFreshness = "not-required";
       s.peerStatus.supplierError = null;
       s.peerStatus.venueError = null;
       s.tolerances = { sideClearanceIn: 0.5, topClearanceIn: 0.5 };
@@ -861,6 +1204,10 @@ export class RoutePlannerApp {
       if (!vDW.skip) {
         s.doorway.widthIn = vDW.value;
         s.rawInputs.doorWidthIn = vDW.raw;
+        s.observationMeta.doorway =
+          s.doorway.widthIn == null && s.doorway.heightIn == null
+            ? null
+            : { sourceKind, sourceLabel: effectiveLabel };
         s.provenance.doorway =
           vDW.value === null
             ? "Doorway width cleared to Unknown"
@@ -869,6 +1216,10 @@ export class RoutePlannerApp {
       if (!vDH.skip) {
         s.doorway.heightIn = vDH.value;
         s.rawInputs.doorHeightIn = vDH.raw;
+        s.observationMeta.doorway =
+          s.doorway.widthIn == null && s.doorway.heightIn == null
+            ? null
+            : { sourceKind, sourceLabel: effectiveLabel };
         s.provenance.doorway =
           vDH.value === null
             ? "Doorway height cleared to Unknown"
@@ -899,6 +1250,7 @@ export class RoutePlannerApp {
         if (supplier.consented) {
           s.peerStatus.supplierConsented = true;
           s.peerStatus.supplierMode = "cognizant-peer-verified";
+          s.peerStatus.supplierVerifiedThisSession = true;
           s.peerStatus.supplierError = null;
           const pubName = supplier.data?.publisher || (isExternal ? "external_case_supplier" : "orbus_case_adapter");
           const adapterNote = supplier.data?.adapterNotice || "Team-operated adapter";
@@ -932,6 +1284,7 @@ export class RoutePlannerApp {
           s.cases = s.scenarioMode === "tabletop" ? [...SYNTHETIC_TEST_CASES] : [];
           s.activeCaseId = s.cases.length ? s.cases[0].id : null;
           s.peerStatus.supplierConsented = false;
+          s.peerStatus.supplierVerifiedThisSession = false;
           s.peerStatus.supplierMode = supplier.declined ? "cognizant-peer-declined" : "cognizant-peer-unavailable";
           s.peerStatus.supplierError =
             supplier.error ||
@@ -945,36 +1298,120 @@ export class RoutePlannerApp {
       }
 
       if (venue) {
+        const data = venue.data || {};
+        const consented = Boolean(venue.consented);
+        const selectedVenue = RoutePlannerApp.getSelectedVenue();
+        const currentNetwork = s.peerStatus.venueNetwork || selectedVenue.network;
+        const currentUrl = s.peerStatus.venueUrl || selectedVenue.url || DEPLOYMENT_CONFIG.venueNetworkUrl;
+        // A declined or unreachable peer often returns no publisher metadata. Keep the
+        // venue the visitor selected instead of falling back to the default adapter.
+        const declaredNetwork = consented ? data.publisherNetwork || data.publisher : null;
+        const network = declaredNetwork || currentNetwork;
+        const knownVenue = (DEPLOYMENT_CONFIG.additionalVenues || []).find((v) => v.network === network);
+        const venueUrl = (consented && data.networkUrl) || knownVenue?.url || currentUrl;
+        const v = data.venue;
+        const venueName =
+          (consented && v?.name) || knownVenue?.label || s.peerStatus.venueName || selectedVenue.label || "Receiving Venue";
+        const historical = consented
+          ? data.historical === true || data.recordType === "historical"
+          : Boolean(s.peerStatus.venueHistorical);
+        const priorRecordType =
+          s.peerStatus.venueRecordType && s.peerStatus.venueRecordType !== "unknown"
+            ? s.peerStatus.venueRecordType
+            : null;
+        const priorRecordLabel =
+          s.peerStatus.venueRecordLabel && s.peerStatus.venueRecordLabel !== "Not fetched"
+            ? s.peerStatus.venueRecordLabel
+            : null;
+        const declaredRecordType = consented ? data.recordType || null : null;
+        const recordType =
+          declaredRecordType || priorRecordType || (historical ? "historical" : "current");
+        const recordLabel =
+          (consented && data.historicalLabel) ||
+          recordLabelForType(declaredRecordType) ||
+          priorRecordLabel ||
+          (historical ? "HISTORICAL record" : "CURRENT record");
+        const adapterNote =
+          (consented && data.adapterNotice) || s.peerStatus.venueAdapterNotice || "Team-operated venue adapter";
+        const previousVenueKey = s.peerStatus.venueNetwork
+          ? venueIdentityKey(s.peerStatus.venueNetwork, s.peerStatus.venueUrl)
+          : null;
+        const nextVenueKey = venueIdentityKey(network, venueUrl);
+        const venueChanged = Boolean(previousVenueKey && previousVenueKey !== nextVenueKey);
+        if (venueChanged) {
+          clearVenueDerivedState(
+            s,
+            `Switched to ${venueName} (${network}); prior venue measurements were cleared.`
+          );
+        }
+        s.venueSelection = network;
+        s.peerStatus.venueNetwork = network;
+        s.peerStatus.venueUrl = venueUrl;
+        s.peerStatus.venueName = venueName;
+        s.peerStatus.venueRecordType = recordType;
+        s.peerStatus.venueRecordLabel = recordLabel;
+        s.peerStatus.venueHistorical = historical;
+        s.peerStatus.venueAdapterNotice = adapterNote;
+
         if (venue.consented) {
           s.peerStatus.venueConsented = true;
           s.peerStatus.venueMode = "cognizant-peer-verified";
+          s.peerStatus.venueVerifiedThisSession = true;
           s.peerStatus.venueError = null;
-          s.peerStatus.venuePublisher =
-            `acc_venue_adapter (${DEPLOYMENT_CONFIG.venueNetworkUrl}) — Team-operated historical 2023 adapter [CONSENTED]`;
-          const v = venue.data?.venue;
-          const dw = v?.doorway || (venue.data?.doorWidthIn != null ? { widthIn: venue.data.doorWidthIn, heightIn: venue.data.doorHeightIn } : null);
+          s.peerStatus.venuePublisher = `${network} (${venueUrl}) — ${venueName}; ${recordLabel} [CONSENTED]`;
+          const dw = v?.doorway || (data.doorWidthIn != null ? { widthIn: data.doorWidthIn, heightIn: data.doorHeightIn } : null);
           if (dw) {
             s.doorway = {
               widthIn: dw.widthIn ?? null,
               heightIn: dw.heightIn ?? null,
             };
-            s.provenance.doorway = `Consented peer fetch from acc_venue_adapter (HISTORICAL 2023: ${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)}) at ${now}`;
+            s.observationMeta.doorway = {
+              sourceKind: "cognizant-peer",
+              sourceLabel: `${network} (${venueName}; ${recordLabel})`,
+            };
+            s.provenance.doorway = `Consented peer fetch from ${network} (${venueName}; ${recordLabel}: ${formatInches(s.doorway.widthIn)} × ${formatInches(s.doorway.heightIn)}) at ${now}`;
+          } else if (venueChanged) {
+            s.observationMeta.doorway = null;
+            s.provenance.doorway = `No doorway dimensions published by ${network} (${venueName}).`;
           }
-          // Preserve missing corridor dimensions if venue doesn't publish them
-          if (v?.corridor && s.scenarioMode === "real-records") {
-            s.corridor.approachWidthIn = v.corridor.approachWidthIn ?? null;
-            s.corridor.afterWidthIn = v.corridor.afterWidthIn ?? null;
-            s.corridor.ceilingHeightIn = v.corridor.ceilingHeightIn ?? null;
-            if (s.corridor.approachWidthIn == null) {
-              s.provenance.approachWidthIn = "Not published by acc_venue_adapter (Missing in 2023 manual)";
+          // Preserve missing corridor dimensions if the venue does not publish them,
+          // without discarding user-provided custom measurements unless replaced by peer data.
+          const corridor = v?.corridor || data.corridor;
+          if (corridor && s.scenarioMode !== "tabletop") {
+            const venueSource = `${network} (${venueName}; ${recordLabel})`;
+            for (const key of ["approachWidthIn", "afterWidthIn"]) {
+              const peerVal = corridor[key] ?? null;
+              const userManual = isUserProvidedMeta(s.observationMeta?.[key], s.provenance?.[key]);
+              if (peerVal != null) {
+                s.corridor[key] = peerVal;
+                s.observationMeta[key] = {
+                  sourceKind: "cognizant-peer",
+                  sourceLabel: venueSource,
+                  uncertaintyIn: 0,
+                  rawInputLabel: null,
+                };
+                s.provenance[key] = `Consented peer fetch from ${venueSource}: ${formatInches(peerVal)} at ${now}`;
+              } else if (s.scenarioMode === "real-records" || !userManual) {
+                s.corridor[key] = null;
+                s.observationMeta[key] = null;
+                s.provenance[key] = `Not published by ${network} (Missing in ${recordLabel})`;
+              }
             }
-            if (s.corridor.afterWidthIn == null) {
-              s.provenance.afterWidthIn = "Not published by acc_venue_adapter (Missing in 2023 manual)";
+            if (corridor.ceilingHeightIn != null || s.scenarioMode === "real-records") {
+              s.corridor.ceilingHeightIn = corridor.ceilingHeightIn ?? null;
             }
+          } else if (venueChanged) {
+            s.provenance.approachWidthIn = `No corridor width published by ${network} (${venueName}).`;
+            s.provenance.afterWidthIn = `No corridor width published by ${network} (${venueName}).`;
           }
         } else {
-          s.doorway = { widthIn: null, heightIn: null };
+          const manualDoorway = isUserProvidedMeta(s.observationMeta?.doorway, s.provenance?.doorway);
+          if (!manualDoorway) {
+            s.doorway = { widthIn: null, heightIn: null };
+            s.observationMeta.doorway = null;
+          }
           s.peerStatus.venueConsented = false;
+          s.peerStatus.venueVerifiedThisSession = false;
           s.peerStatus.venueMode = venue.declined ? "cognizant-peer-declined" : "cognizant-peer-unavailable";
           s.peerStatus.venueError =
             venue.error ||
@@ -982,14 +1419,114 @@ export class RoutePlannerApp {
               ? "Visitor declined Receiving Venue peer consent."
               : "Receiving Venue peer network was unavailable or unreachable.");
           const failTag = venue.declined ? "DECLINED / UNRESOLVED" : "UNAVAILABLE / UNRESOLVED";
-          s.peerStatus.venuePublisher = `acc_venue_adapter (${DEPLOYMENT_CONFIG.venueOrigin}) — ${failTag}`;
-          s.provenance.doorway = `UNRESOLVED — ${s.peerStatus.venueError}`;
+          s.peerStatus.venuePublisher = `${network} (${venueUrl}) — ${failTag}`;
+          const unresolved = `UNRESOLVED — ${s.peerStatus.venueError}`;
+          clearPeerSourcedCorridor(s, unresolved);
+          if (!manualDoorway) {
+            s.provenance.doorway = unresolved;
+          }
         }
+      }
+
+      const supplierStillUnverified =
+        s.peerStatus.supplierConsented && !s.peerStatus.supplierVerifiedThisSession;
+      const venueStillUnverified =
+        s.peerStatus.venueConsented && !s.peerStatus.venueVerifiedThisSession;
+      if (!supplierStillUnverified && !venueStillUnverified) {
+        s.session.livePeerVerificationRequired = false;
+        s.session.livePeerVerificationAt = now;
+        s.peerStatus.verificationFreshness =
+          s.peerStatus.supplierVerifiedThisSession || s.peerStatus.venueVerifiedThisSession
+            ? "verified-this-session"
+            : "not-required";
+      } else {
+        s.session.livePeerVerificationRequired = true;
+        s.session.livePeerVerificationAt = null;
+        s.peerStatus.verificationFreshness = "restored-unverified";
       }
 
       s.version += 1;
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
+    },
+
+    initSession() {
+      return RoutePlannerApp.initSession();
+    },
+
+    getSessionStatus() {
+      return RoutePlannerApp.page.getState().session;
+    },
+
+    saveSession() {
+      const s = RoutePlannerApp.state.session;
+      s.autoSaveEnabled = Boolean(getSessionStorage());
+      const res = RoutePlannerApp.persistSession();
+      RoutePlannerApp.notify();
+      return {
+        ok: res.ok,
+        reason: res.reason,
+        savedAt: s.savedAt,
+        ...RoutePlannerApp.page.getState(),
+      };
+    },
+
+    exportSession() {
+      const snapshot = buildSessionSnapshot(RoutePlannerApp.state);
+      return {
+        ok: true,
+        schema: snapshot.schema,
+        savedAt: snapshot.savedAt,
+        snapshot,
+        json: `${JSON.stringify(snapshot, null, 2)}\n`,
+      };
+    },
+
+    importSession(payload) {
+      const parsed = parseSessionPayload(payload);
+      if (!parsed.ok) {
+        RoutePlannerApp.state.session.lastError = parsed.errors.join(" ");
+        return { ok: false, reason: parsed.errors.join(" "), errors: parsed.errors };
+      }
+      const applied = RoutePlannerApp.applySessionSnapshot(parsed.snapshot, { source: "import" });
+      RoutePlannerApp.pendingSavedSession = null;
+      RoutePlannerApp.state.session.autoSaveEnabled = Boolean(getSessionStorage());
+      RoutePlannerApp.persistSession({ silent: true });
+      RoutePlannerApp.notify();
+      return { ok: true, sessionResult: applied, ...RoutePlannerApp.page.getState() };
+    },
+
+    resumeSavedSession() {
+      const pending = RoutePlannerApp.pendingSavedSession;
+      if (!pending) {
+        return { ok: false, reason: "No saved session is available to resume." };
+      }
+      const applied = RoutePlannerApp.applySessionSnapshot(pending, { source: "resume" });
+      RoutePlannerApp.pendingSavedSession = null;
+      RoutePlannerApp.state.session.autoSaveEnabled = Boolean(getSessionStorage());
+      RoutePlannerApp.persistSession({ silent: true });
+      RoutePlannerApp.notify();
+      return { ok: true, sessionResult: applied, ...RoutePlannerApp.page.getState() };
+    },
+
+    clearSavedSession() {
+      const storage = getSessionStorage();
+      const res = clearSessionFromStorage(storage);
+      RoutePlannerApp.pendingSavedSession = null;
+      const s = RoutePlannerApp.state.session;
+      const wasAutoSave = s.autoSaveEnabled;
+      s.savedAt = null;
+      s.pendingSavedAt = null;
+      s.restoredAt = null;
+      s.source = null;
+      s.livePeerVerificationRequired = false;
+      s.livePeerVerificationAt = null;
+      s.peerOrigins = [];
+      s.lastError = res.ok ? null : res.reason;
+      s.autoSaveEnabled = false;
+      RoutePlannerApp.notify();
+      s.autoSaveEnabled = wasAutoSave && Boolean(storage);
+      return { ok: res.ok, reason: res.reason, ...RoutePlannerApp.page.getState() };
     },
 
     checkReset() {
@@ -1004,10 +1541,12 @@ export class RoutePlannerApp {
 
     resetState() {
       RoutePlannerApp._savedCustom = createFreshCustomSnapshot();
+      const defaultVenue = defaultVenueOption();
       RoutePlannerApp.state.supplierPeer = {
         mode: "default-orbus",
         url: DEPLOYMENT_CONFIG.supplierNetworkUrl,
       };
+      RoutePlannerApp.state.venueSelection = defaultVenue.network;
       RoutePlannerApp.state.peerStatus = {
         supplierConsented: true,
         venueConsented: true,
@@ -1017,11 +1556,40 @@ export class RoutePlannerApp {
         venueError: null,
         supplierPublisher: "Orbus OCF Case Adapter (pending live Cognizant peer consent)",
         venuePublisher: "User-provided route measurements (or verify venue peer)",
+        venueNetwork: defaultVenue.network,
+        venueUrl: defaultVenue.url,
+        venueName: defaultVenue.label,
+        venueRecordType: "historical",
+        venueRecordLabel: REAL_VENUE_RECORD.historicalLabel,
+        venueHistorical: true,
+        venueAdapterNotice: "Team-operated venue adapter",
+        supplierVerifiedThisSession: true,
+        venueVerifiedThisSession: true,
+        verificationFreshness: "not-required",
         lastPeerSyncAt: null,
       };
       RoutePlannerApp.state.cases = [...STATIC_REAL_CASES, ...SYNTHETIC_TEST_CASES];
       RoutePlannerApp.state.peerTraceEvents = [];
-      return RoutePlannerApp.page.startMyDelivery({ fresh: true });
+
+      const storage = getSessionStorage();
+      clearSessionFromStorage(storage);
+      RoutePlannerApp.pendingSavedSession = null;
+      const session = RoutePlannerApp.state.session;
+      session.savedAt = null;
+      session.pendingSavedAt = null;
+      session.restoredAt = null;
+      session.source = null;
+      session.livePeerVerificationRequired = false;
+      session.livePeerVerificationAt = null;
+      session.peerOrigins = [];
+      session.autoSaveEnabled = false;
+      session.storageAvailable = Boolean(storage);
+      session.lastError = null;
+
+      const result = RoutePlannerApp.page.startMyDelivery({ fresh: true });
+      clearSessionFromStorage(storage);
+      session.autoSaveEnabled = Boolean(storage);
+      return result;
     },
   };
 }

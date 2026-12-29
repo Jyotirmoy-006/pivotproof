@@ -13,11 +13,16 @@ export function cloneData(value) {
 
 // A deliberately bounded JSON Schema subset; unsupported validation keywords fail
 // at registration instead of being silently ignored. UI annotations are harmless.
-const keywords = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "format", "title", "description", "default"]);
+const keywords = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "format", "title", "description", "default", "anyOf"]);
 export function checkSchema(schema, depth = 0) {
   if (!plain(schema) || depth > 8) throw new Error("Invalid action schema.");
   for (const key of Object.keys(schema)) if (!keywords.has(key) && !key.startsWith("x-")) throw new Error(`Unsupported action schema keyword: ${key}`);
-  if (!["object", "array", "string", "integer", "number", "boolean"].includes(schema.type)) throw new Error("Action schema requires a supported type.");
+  if (schema.anyOf) {
+    if (!Array.isArray(schema.anyOf) || schema.anyOf.length < 1) throw new Error("anyOf must be a non-empty array.");
+    schema.anyOf.forEach((sub) => checkSchema(sub, depth + 1));
+    if (!schema.type) return;
+  }
+  if (!["object", "array", "string", "integer", "number", "boolean", "null"].includes(schema.type)) throw new Error("Action schema requires a supported type.");
   if (schema.enum && (!Array.isArray(schema.enum) || !schema.enum.length)) throw new Error("Invalid enum.");
   if (schema.format && !["date", "email"].includes(schema.format)) throw new Error("Supported formats: date, email.");
   for (const key of ["minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems"]) {
@@ -33,6 +38,18 @@ export function checkSchema(schema, depth = 0) {
 }
 export function validateData(schema, value, path = "arguments") {
   const fail = () => { throw new Error(`Invalid ${path}.`); };
+  if (Array.isArray(schema.anyOf)) {
+    const ok = schema.anyOf.some((sub) => {
+      try {
+        validateData(sub, value, path);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!ok) fail();
+    return;
+  }
   if (schema.type === "object") {
     if (!plain(value)) fail();
     for (const key of schema.required || []) if (!Object.hasOwn(value, key)) throw new Error(`Missing ${path}.${key}.`);
@@ -45,6 +62,8 @@ export function validateData(schema, value, path = "arguments") {
     value.forEach((v, i) => validateData(schema.items, v, `${path}[${i}]`));
   } else if (schema.type === "integer" || schema.type === "number") {
     if (typeof value !== "number" || !Number.isFinite(value) || (schema.type === "integer" && !Number.isInteger(value)) || value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)) fail();
+  } else if (schema.type === "null") {
+    if (value !== null) fail();
   } else if (schema.type === "string") {
     if (typeof value !== "string" || value.length < (schema.minLength ?? 0) || value.length > (schema.maxLength ?? 65536)) fail();
     if (schema.format === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) fail();

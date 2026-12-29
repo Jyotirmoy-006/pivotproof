@@ -69,12 +69,17 @@
               <select id="case-select"></select>
             </div>
             <div id="supplier-consent-box" class="consent-point-box">
+              <div class="field" style="margin-bottom:8px;">
+                <label for="venue-select">Receiving Venue Adapter (Optional Peer)</label>
+                <select id="venue-select"></select>
+                <p id="venue-publishers-line" class="muted" style="font-size:11.5px;margin:4px 0 0;"></p>
+              </div>
               <div class="consent-point-head">
                 <span id="supplier-connect-status" class="muted" style="font-size:12px;">
                   Active supplier: Orbus OCF Adapter (reference snapshot)
                 </span>
                 <div class="consent-point-actions">
-                  <button id="btn-verify-peers" type="button" class="btn-mini teal-mini">Verify via Supplier Peer</button>
+                  <button id="btn-verify-peers" type="button" class="btn-mini teal-mini">Verify Supplier &amp; Venue Peers</button>
                   <button id="btn-jump-ext-supplier" type="button" class="btn-mini">Use external supplier URL…</button>
                 </div>
               </div>
@@ -166,6 +171,38 @@
               <button id="clr-w2" type="button" class="btn-mini">I don't know</button>
             </div>
           </div>
+        </div>
+
+        <div class="panel" id="measurement-request-panel">
+          <h2>Venue Measurement Request (Copy &amp; Send)</h2>
+          <p class="muted" style="font-size:12px;margin:0 0 8px;">
+            Generated from the current check: case provenance, doorway clearance, every missing or ambiguous span with endpoints, and the minimum width needed.
+          </p>
+          <textarea id="measurement-request-text" class="request-textarea" rows="10" readonly aria-label="Venue measurement request"></textarea>
+          <div class="guided-row" style="margin-top:8px;">
+            <button id="btn-copy-request" type="button" class="btn primary">Copy Measurement Request</button>
+            <button id="btn-select-request" type="button" class="btn">Select All</button>
+            <span id="copy-request-status" class="muted" role="status"></span>
+          </div>
+        </div>
+
+        <div class="panel" id="session-panel">
+          <h2>Save &amp; Resume This Check</h2>
+          <div id="session-restore-banner" class="scenario-banner tabletop" hidden></div>
+          <p id="session-status" class="muted" style="font-size:12px;margin:0 0 8px;">
+            Save this route check in your browser, export JSON, or resume a previous check.
+          </p>
+          <div class="guided-row">
+            <button id="btn-save-session" type="button" class="btn primary">Save Session</button>
+            <button id="btn-resume-session" type="button" class="btn">Resume Saved</button>
+            <button id="btn-export-session" type="button" class="btn">Export JSON</button>
+            <label for="session-import-input" class="btn" style="cursor:pointer;">Import JSON</label>
+            <input id="session-import-input" type="file" accept="application/json,.json" hidden>
+            <button id="btn-clear-session" type="button" class="btn">Clear Saved</button>
+          </div>
+          <p class="muted" style="font-size:11.5px;margin:6px 0 0;">
+            Saved sessions never store API keys. Restored checks prompt fresh consent before any new cross-origin peer call.
+          </p>
         </div>
       </section>
 

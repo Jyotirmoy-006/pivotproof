@@ -354,6 +354,79 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
     assert.equal(returnedCustom.cmpHidden, true);
     assert.equal(returnedCustom.exBarHidden, true);
 
+    // 5b. Copy venue request, Save check, reopen browser page, Resume Saved, and enter missing W2 in cm
+    const reqAndSave = await evalJS(`(async () => {
+      document.getElementById('btn-copy-request').click();
+      await new Promise(r => setTimeout(r, 80));
+      const reqText = document.getElementById('measurement-request-text')?.value || '';
+      const copyStatus = document.getElementById('copy-request-status')?.textContent || '';
+      document.getElementById('btn-save-session').click();
+      const saveStatus = document.getElementById('session-status')?.textContent || '';
+      return { reqText, copyStatus, saveStatus };
+    })()`);
+    assert.match(reqAndSave.reqText, /PIVOTPROOF — VENUE MEASUREMENT REQUEST/);
+    assert.match(reqAndSave.reqText, /Custom Booth Crate/);
+    assert.match(reqAndSave.reqText, /Post-doorway \/ turning corridor width \(W2\)/);
+    assert.ok(reqAndSave.copyStatus.length > 0, "Copy feedback status should populate");
+    assert.match(reqAndSave.saveStatus, /Saved at|Autosaving/i);
+
+    // Reopen page in fresh navigation (localStorage persists) -> click Resume Saved
+    await pipe.send("Page.navigate", { url: srv.url }, sessionId);
+    await waitFor(`window.__routePlannerUI && document.getElementById('btn-resume-session') && !document.getElementById('btn-resume-session').disabled`);
+    const afterResume = await evalJS(`(() => {
+      document.getElementById('btn-resume-session').click();
+      return {
+        workflowMode: window.__routePlannerUI.latestBundle.workflowMode,
+        unit: window.__routePlannerUI.latestBundle.unitSystem,
+        lenVal: document.getElementById('inp-case-length').value,
+        doorVal: document.getElementById('inp-door-w').value,
+        w1Val: document.getElementById('inp-w1').value,
+        w2Val: document.getElementById('inp-w2').value,
+      };
+    })()`);
+    assert.equal(afterResume.workflowMode, "custom");
+    assert.equal(afterResume.unit, "cm");
+    assert.equal(afterResume.lenVal, "130");
+    assert.equal(afterResume.doorVal, "290");
+    assert.equal(afterResume.w1Val, "118");
+    assert.equal(afterResume.w2Val, "");
+
+    // Enter missing H2 = 120 cm (~47.24" > 46.58") -> Turn flips to DEMONSTRATED
+    const afterH2 = await evalJS(`(() => {
+      const el = document.getElementById('inp-w2');
+      el.value = '120';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return {
+        turnBadge: document.getElementById('badge-turn')?.textContent,
+        turnHeadline: document.getElementById('decision-headline-turn')?.textContent,
+        playDisabled: document.getElementById('btn-play')?.disabled,
+      };
+    })()`);
+    assert.equal(afterH2.turnBadge, "DEMONSTRATED");
+    assert.match(afterH2.turnHeadline, /Demonstrated/i);
+    assert.equal(afterH2.playDisabled, false);
+
+    // Switch to demo and back after complete delivery -> custom 120 cm persists intact
+    const preservedAfterDemo = await evalJS(`(() => {
+      document.getElementById('btn-start-example').click();
+      document.getElementById('btn-mode-tabletop').click();
+      document.getElementById('btn-start-delivery').click();
+      return {
+        workflowMode: window.__routePlannerUI.latestBundle.workflowMode,
+        unit: window.__routePlannerUI.latestBundle.unitSystem,
+        lenVal: document.getElementById('inp-case-length').value,
+        w1Val: document.getElementById('inp-w1').value,
+        w2Val: document.getElementById('inp-w2').value,
+        turnBadge: document.getElementById('badge-turn')?.textContent,
+      };
+    })()`);
+    assert.equal(preservedAfterDemo.workflowMode, "custom");
+    assert.equal(preservedAfterDemo.unit, "cm");
+    assert.equal(preservedAfterDemo.lenVal, "130");
+    assert.equal(preservedAfterDemo.w1Val, "118");
+    assert.equal(preservedAfterDemo.w2Val, "120");
+    assert.equal(preservedAfterDemo.turnBadge, "DEMONSTRATED");
+
     // 6. Narrow Mobile viewport (390x844): diagram and next action easily visible without horizontal overflow
     await pipe.send(
       "Emulation.setDeviceMetricsOverride",
@@ -388,6 +461,52 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
       const ssMob = await pipe.send("Page.captureScreenshot", { format: "png" }, sessionId);
       writeFileSync(path.join(SCREENSHOT_DIR, "t06_mobile_390px.png"), Buffer.from(ssMob.data, "base64"));
     }
+
+    // 7. Verify declining a venue peer clears ONLY its peer-sourced measurements while preserving user-provided measurements
+    const afterVenueDecline = await evalJS(`(async () => {
+      const { RoutePlannerApp } = await import('/state.js');
+      // 1. Verify Harbor venue peer -> supplies peer-sourced doorway (100x86") and W2 (52")
+      RoutePlannerApp.page.selectVenue('harbor_venue_adapter');
+      RoutePlannerApp.page.applyPeerFacts({
+        venue: {
+          consented: true,
+          data: {
+            publisherNetwork: 'harbor_venue_adapter',
+            networkUrl: 'http://localhost:8085/harbor_venue_adapter',
+            recordType: 'synthetic-template-example',
+            venue: {
+              name: 'Harbor Expo',
+              doorway: { widthIn: 100, heightIn: 86 },
+              corridor: { approachWidthIn: null, afterWidthIn: 52, ceilingHeightIn: null },
+            },
+          },
+        },
+      });
+      // 2. Coordinator manually measures W1 = 118 cm ("User-provided")
+      const elW1 = document.getElementById('inp-w1');
+      elW1.value = '118';
+      elW1.dispatchEvent(new Event('change', { bubbles: true }));
+      // 3. Declining Harbor on re-verification clears ONLY peer-sourced doorway & W2, leaving W1 = 118 cm intact
+      const declined = RoutePlannerApp.page.applyPeerFacts({
+        venue: { consented: false, declined: true },
+      });
+      return {
+        doorWidthIn: declined.doorway.widthIn,
+        afterWidthIn: declined.corridor.afterWidthIn,
+        approachRaw: document.getElementById('inp-w1').value,
+        doorProv: declined.provenance.doorway,
+        afterProv: declined.provenance.afterWidthIn,
+        approachProv: declined.provenance.approachWidthIn,
+        venueMode: declined.peerStatus.venueMode,
+      };
+    })()`);
+    assert.equal(afterVenueDecline.venueMode, "cognizant-peer-declined");
+    assert.equal(afterVenueDecline.doorWidthIn, null, "Peer-sourced doorway must clear when venue is declined");
+    assert.equal(afterVenueDecline.afterWidthIn, null, "Peer-sourced W2 must clear when venue is declined");
+    assert.equal(afterVenueDecline.approachRaw, "118", "User-provided W1 must be preserved");
+    assert.match(afterVenueDecline.doorProv, /UNRESOLVED/);
+    assert.match(afterVenueDecline.afterProv, /UNRESOLVED/);
+    assert.match(afterVenueDecline.approachProv, /User-provided/);
 
     // Check keyboard toggle of Technical details <summary>
     await evalJS(`document.querySelector('#technical-details > summary').focus()`);

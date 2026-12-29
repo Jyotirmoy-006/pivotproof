@@ -18,6 +18,7 @@ import {
   scaleMeasurementToModeledIn,
 } from "./ar-tracker.js";
 import { DEPLOYMENT_CONFIG } from "./deployment-config.js";
+import { buildMeasurementRequest } from "./measurement-request.js";
 import { RoutePlannerApp } from "./state.js";
 import { AssistantMount } from "./site.js";
 import { renderBlueprintSvg, Tabletop3DViewer } from "./viewer.js";
@@ -50,6 +51,7 @@ class PlannerUI {
 
   init() {
     this.bindControls();
+    RoutePlannerApp.page.initSession();
     const extInp = document.getElementById("external-supplier-url");
     if (extInp) extInp.placeholder = DEPLOYMENT_CONFIG.externalSupplierNetworkUrl;
     const markerSlot = document.getElementById("marker-preview-slot");
@@ -69,18 +71,35 @@ class PlannerUI {
     this.render(this.latestBundle);
   }
 
+  buildPeerVerificationPrompt() {
+    const selected = RoutePlannerApp.getSelectedVenue();
+    const supplier =
+      RoutePlannerApp.state.supplierPeer.mode === "external-link"
+        ? "case catalog from the connected external supplier"
+        : "Orbus case dimensions";
+    const venue = selected.isDefault
+      ? "historical Albany Capital Center route facts"
+      : `route facts from the selected receiving venue ${selected.label} (${selected.network} at ${selected.url}); call only that venue adapter and do not call other venue adapters`;
+    return `Fetch ${supplier} and ${venue}, then evaluate the route.`;
+  }
+
   async triggerPeerVerification(customPrompt = null) {
     const btn = document.getElementById("btn-verify-peers");
     if (!AssistantMount.engine) {
       alert("Cognizant browser runtime is still booting.");
       return;
     }
+    if (RoutePlannerApp.state.session.livePeerVerificationRequired) {
+      const ok =
+        typeof window !== "undefined" && typeof window.confirm === "function"
+          ? window.confirm(
+              "This route check was restored from a saved session. Re-verify the peer publishers now before making new cross-origin calls?"
+            )
+          : true;
+      if (!ok) return;
+    }
     if (btn) btn.disabled = true;
-    const promptText =
-      customPrompt ||
-      (RoutePlannerApp.state.supplierPeer.mode === "external-link"
-        ? "Fetch case catalog from the connected external supplier and historical Albany Capital Center route facts, then evaluate the route."
-        : "Fetch Orbus case dimensions and historical Albany Capital Center route facts, then evaluate the route.");
+    const promptText = customPrompt || this.buildPeerVerificationPrompt();
     try {
       const input = document.querySelector("#ns-input");
       const send = document.querySelector("#ns-send");
@@ -219,9 +238,7 @@ class PlannerUI {
       this.stopReplay();
       this.replayProgress = 0;
       AssistantMount.bindExternalSupplierLink(res.supplierPeer.url);
-      await this.triggerPeerVerification(
-        "Fetch case catalog from the connected external supplier and historical Albany Capital Center route facts, then evaluate the route."
-      );
+      await this.triggerPeerVerification(this.buildPeerVerificationPrompt());
     });
 
     // Judge presets
@@ -237,6 +254,13 @@ class PlannerUI {
       this.stopReplay();
       this.replayProgress = 0;
       RoutePlannerApp.page.selectCase(e.target.value);
+    });
+    document.getElementById("venue-select")?.addEventListener("change", (e) => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      this.comparisonReadings = { ar: null, ruler: null };
+      const res = RoutePlannerApp.page.selectVenue(e.target.value);
+      if (!res.ok) alert(res.reason);
     });
     document.getElementById("orientation-select")?.addEventListener("change", (e) => {
       this.stopReplay();
@@ -395,6 +419,45 @@ class PlannerUI {
     document.getElementById("btn-start-ar")?.addEventListener("click", () => this.startArCamera());
     document.getElementById("btn-stop-ar")?.addEventListener("click", () => this.stopArCamera());
 
+    // Venue measurement request copy controls
+    document.getElementById("btn-copy-request")?.addEventListener("click", () => this.copyMeasurementRequest());
+    document.getElementById("btn-select-request")?.addEventListener("click", () => {
+      const area = document.getElementById("measurement-request-text");
+      if (area) {
+        area.focus();
+        area.select();
+      }
+    });
+
+    // Session save / resume controls
+    document.getElementById("btn-save-session")?.addEventListener("click", () => {
+      const res = RoutePlannerApp.page.saveSession();
+      this.setSessionStatus(res.ok ? `Saved at ${res.savedAt}.` : `Save failed: ${res.reason}`);
+    });
+    document.getElementById("btn-export-session")?.addEventListener("click", () => this.exportSessionFile());
+    document.getElementById("btn-resume-session")?.addEventListener("click", () => {
+      const res = RoutePlannerApp.page.resumeSavedSession();
+      this.setSessionStatus(
+        res.ok
+          ? res.sessionResult?.needsReverify
+            ? "Saved session resumed. Re-verify peers before new cross-origin calls."
+            : "Saved session resumed."
+          : `Resume failed: ${res.reason}`
+      );
+    });
+    document.getElementById("btn-clear-session")?.addEventListener("click", () => {
+      const ok =
+        typeof window !== "undefined" && typeof window.confirm === "function"
+          ? window.confirm("Clear the saved session from this browser? This cannot be undone.")
+          : true;
+      if (!ok) return;
+      const res = RoutePlannerApp.page.clearSavedSession();
+      this.setSessionStatus(res.ok ? "Saved session cleared." : `Clear failed: ${res.reason}`);
+    });
+    document.getElementById("session-import-input")?.addEventListener("change", (e) => {
+      this.importSessionFile(e.target.files?.[0] || null);
+    });
+
     // Replay controls
     document.getElementById("btn-play")?.addEventListener("click", () => this.toggleReplay());
     document.getElementById("btn-reset-replay")?.addEventListener("click", () => {
@@ -410,6 +473,129 @@ class PlannerUI {
     document.getElementById("replay-speed")?.addEventListener("change", (e) => {
       this.speed = Number(e.target.value) || 1;
     });
+  }
+
+  setSessionStatus(message) {
+    const el = document.getElementById("session-status");
+    if (el && message) el.textContent = message;
+  }
+
+  async copyMeasurementRequest() {
+    const area = document.getElementById("measurement-request-text");
+    const status = document.getElementById("copy-request-status");
+    const text =
+      this.latestRequest?.text ||
+      (this.latestBundle ? buildMeasurementRequest(this.latestBundle).text : "") ||
+      area?.value ||
+      "";
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(text);
+      if (status) status.textContent = "Copied!";
+    } catch {
+      if (area) {
+        area.focus();
+        area.select();
+        let copied = false;
+        try {
+          copied = document.execCommand?.("copy") || false;
+        } catch {}
+        if (status) status.textContent = copied ? "Copied!" : "Press Ctrl/Cmd+C to copy the selected request.";
+      } else if (status) {
+        status.textContent = "Select the request text and copy it manually.";
+      }
+    }
+  }
+
+  exportSessionFile() {
+    const res = RoutePlannerApp.page.exportSession();
+    const blob = new Blob([res.json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pivotproof-session-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.setSessionStatus(`Exported session JSON saved at ${res.savedAt}. No AI provider key is included.`);
+  }
+
+  async importSessionFile(file) {
+    const input = document.getElementById("session-import-input");
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = RoutePlannerApp.page.importSession(text);
+      this.setSessionStatus(
+        res.ok
+          ? res.sessionResult?.needsReverify
+            ? "Session imported. Re-verify peers before new cross-origin calls."
+            : "Session imported."
+          : `Import failed: ${res.reason}`
+      );
+    } catch (err) {
+      this.setSessionStatus(`Import failed: ${err.message}`);
+    } finally {
+      if (input) input.value = "";
+    }
+  }
+
+  renderMeasurementRequest(bundle) {
+    const area = document.getElementById("measurement-request-text");
+    if (!area) return;
+    const request = buildMeasurementRequest(bundle);
+    this.latestRequest = request;
+    if (document.activeElement !== area) area.value = request.text;
+    const panel = document.getElementById("measurement-request-panel");
+    if (panel) panel.classList.toggle("request-pending", request.hasMissingMeasurements);
+    const venuesLine = document.getElementById("venue-publishers-line");
+    if (venuesLine) {
+      const selected = RoutePlannerApp.getSelectedVenue();
+      const venues = bundle.deployment?.additionalVenues || [];
+      venuesLine.textContent = venues.length
+        ? `Selected: ${selected.label} (${selected.network}). ${venues.length} additional venue publisher(s) configured.`
+        : `Selected: ${selected.label} (${selected.network}).`;
+    }
+  }
+
+  renderSessionStatus(bundle) {
+    const session = bundle.session;
+    if (!session) return;
+    const statusEl = document.getElementById("session-status");
+    const banner = document.getElementById("session-restore-banner");
+    const resumeBtn = document.getElementById("btn-resume-session");
+
+    if (resumeBtn) resumeBtn.disabled = !session.pendingSavedAt;
+
+    if (statusEl) {
+      if (!session.storageAvailable) {
+        statusEl.textContent = "localStorage is unavailable: use Export / Import Session JSON to save this check.";
+      } else if (session.pendingSavedAt) {
+        statusEl.textContent = `Saved session found from ${session.pendingSavedAt}. Resume it or clear it before autosave continues.`;
+      } else if (session.autoSaveEnabled) {
+        statusEl.textContent = session.savedAt
+          ? `Autosaving in this browser. Last saved ${session.savedAt}.`
+          : "Autosaving in this browser.";
+      } else {
+        statusEl.textContent = "Saving is paused for this session.";
+      }
+      if (session.lastError) statusEl.textContent = `${statusEl.textContent} ${session.lastError}`;
+    }
+
+    if (banner) {
+      if (session.livePeerVerificationRequired) {
+        banner.hidden = false;
+        banner.className = "scenario-banner tabletop";
+        banner.textContent = `RESTORED SESSION — peer facts were loaded from ${session.source || "a saved check"} and are NOT verified in this browser session. Re-verify peers before new cross-origin calls. Origins: ${
+          session.peerOrigins?.join(", ") || "none recorded"
+        }`;
+      } else if (session.restoredAt) {
+        banner.hidden = false;
+        banner.className = "scenario-banner real";
+        banner.textContent = `Session restored at ${session.restoredAt}. No prior peer consent needed re-verification; peers will be verified live if you fetch them.`;
+      } else {
+        banner.hidden = true;
+      }
+    }
   }
 
   bind3DDrag(canvas) {
@@ -1025,6 +1211,24 @@ class PlannerUI {
     syncNumDisp("inp-case-width", bundle.customCase?.widthIn, "customWidth");
     syncNumDisp("inp-case-height", bundle.customCase?.heightIn, "customHeight");
 
+    const venueSel = document.getElementById("venue-select");
+    if (venueSel) {
+      const options = RoutePlannerApp.getVenueOptions();
+      const signature = options.map((option) => `${option.network}:${option.label}`).join("|");
+      if (venueSel.dataset.signature !== signature) {
+        venueSel.replaceChildren(
+          ...options.map((option) => {
+            const el = document.createElement("option");
+            el.value = option.network;
+            el.textContent = option.label;
+            return el;
+          })
+        );
+        venueSel.dataset.signature = signature;
+      }
+      venueSel.value = bundle.venueSelection;
+    }
+
     const supStatusEl = document.getElementById("supplier-connect-status");
     if (supStatusEl) {
       supStatusEl.textContent =
@@ -1234,10 +1438,11 @@ class PlannerUI {
           ),
           source:
             bundle.corridor.approachWidthIn == null
-              ? "Missing / Unknown"
-              : !isExample
-              ? "User-provided measurement"
-              : "Tabletop / Coordinator Measurement",
+              ? isExample || bundle.peerStatus.venueMode === "cognizant-peer-verified"
+                ? "Missing from selected venue record"
+                : "Missing / Unknown"
+              : bundle.observationMeta?.approachWidthIn?.sourceLabel ||
+                (!isExample ? "User-provided measurement" : "Coordinator Observation"),
           detail: bundle.provenance.approachWidthIn,
         },
         {
@@ -1284,6 +1489,8 @@ class PlannerUI {
       }
     }
 
+    this.renderMeasurementRequest(bundle);
+    this.renderSessionStatus(bundle);
     this.renderDiagramOnly();
   }
 }

@@ -1,4 +1,5 @@
 import { RoutePlannerApp } from "./state.js";
+import { buildMeasurementRequest } from "./measurement-request.js";
 
 class PlannerSiteActions {
   static registerActions(actions) {
@@ -16,9 +17,22 @@ class PlannerSiteActions {
     });
 
     actions.register({
+      name: "get_missing_measurement_request",
+      description:
+        "Read a human-ready Venue Measurement Request listing the case provenance, documented doorway clearance status, every missing or ambiguous corridor span with its endpoints, the minimum clearance needed, and any span marked 'Remeasure this span'. Read-only; it never changes measurements or consent.",
+      effect: "read",
+      inputSchema: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+      execute: () => buildMeasurementRequest(RoutePlannerApp.getEvaluationBundle()),
+    });
+
+    actions.register({
       name: "apply_peer_facts",
       description:
-        "Record facts or visitor consent/denial status returned by the Orbus Case Supplier and Albany Capital Center Receiving Venue peer networks.",
+        "Record facts or visitor consent/denial status returned by the Orbus Case Supplier and the selected Receiving Venue peer network.",
       effect: "write",
       inputSchema: {
         type: "object",
@@ -72,12 +86,91 @@ class PlannerSiteActions {
                 additionalProperties: false,
                 properties: {
                   publisher: { type: "string" },
+                  publisherNetwork: { type: "string" },
+                  networkUrl: { type: "string" },
                   adapterNotice: { type: "string" },
                   historical: { type: "boolean" },
+                  recordType: { type: "string" },
+                  historicalLabel: { type: "string" },
                   retrievedAt: { type: "string" },
+                  retrievedDate: { type: "string" },
                   doorWidthIn: { type: "number" },
                   doorHeightIn: { type: "number" },
                   missingLabels: { type: "array", items: { type: "string" } },
+                  missingDimensions: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      properties: {
+                        key: { type: "string" },
+                        label: { type: "string" },
+                        reason: { type: "string" },
+                        endpoints: {
+                          type: "object",
+                          additionalProperties: false,
+                          properties: {
+                            a: { type: "string" },
+                            b: { type: "string" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  nonClaims: { type: "array", items: { type: "string" } },
+                  sources: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      additionalProperties: false,
+                      properties: {
+                        title: { type: "string" },
+                        url: { type: "string" },
+                        date: { type: "string" },
+                        historical: { type: "boolean" },
+                      },
+                    },
+                  },
+                  venue: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                      name: { type: "string" },
+                      loadingDockAddress: { type: "string" },
+                      shippingAddress: { type: "string" },
+                      exhibitHallLevel: { type: "string" },
+                      units: { type: "string" },
+                      doorway: {
+                        type: "object",
+                        additionalProperties: false,
+                        properties: {
+                          label: { type: "string" },
+                          widthIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          heightIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                        },
+                      },
+                      corridor: {
+                        type: "object",
+                        additionalProperties: false,
+                        properties: {
+                          approachWidthIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          afterWidthIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          ceilingHeightIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                        },
+                      },
+                      freightElevator: {
+                        type: "object",
+                        additionalProperties: false,
+                        properties: {
+                          cabWidthIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          cabDepthIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          doorWidthIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          doorHeightIn: { anyOf: [{ type: "number" }, { type: "null" }] },
+                          capacityLbs: { anyOf: [{ type: "number" }, { type: "null" }] },
+                        },
+                      },
+                    },
+                  },
                 },
               },
             },
@@ -85,26 +178,33 @@ class PlannerSiteActions {
         },
       },
       execute: (args) => {
-        // Normalize flat venue doorway fields into RoutePlannerApp's expected shape
+        // Accept both the nested venue contract shape and legacy flat doorway fields.
         const normalized = { ...args };
-        if (normalized.venue?.data && normalized.venue.data.doorWidthIn !== undefined) {
-          normalized.venue = {
-            ...normalized.venue,
-            data: {
-              ...normalized.venue.data,
-              venue: {
-                doorway: {
-                  widthIn: normalized.venue.data.doorWidthIn,
-                  heightIn: normalized.venue.data.doorHeightIn,
-                },
-                corridor: {
-                  approachWidthIn: null,
-                  afterWidthIn: null,
-                  ceilingHeightIn: null,
+        const data = normalized.venue?.data;
+        if (data) {
+          const nested = data.venue || {};
+          const doorway = {
+            ...(nested.doorway || {}),
+            ...(data.doorWidthIn !== undefined ? { widthIn: data.doorWidthIn } : {}),
+            ...(data.doorHeightIn !== undefined ? { heightIn: data.doorHeightIn } : {}),
+          };
+          if (Object.keys(doorway).length > 0) {
+            normalized.venue = {
+              ...normalized.venue,
+              data: {
+                ...data,
+                venue: {
+                  ...nested,
+                  doorway,
+                  corridor: nested.corridor || {
+                    approachWidthIn: null,
+                    afterWidthIn: null,
+                    ceilingHeightIn: null,
+                  },
                 },
               },
-            },
-          };
+            };
+          }
         }
         return RoutePlannerApp.page.applyPeerFacts(normalized);
       },

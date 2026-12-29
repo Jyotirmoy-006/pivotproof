@@ -50,9 +50,10 @@
           ]
         }
       },
-      "instructions": "\nYou are the coordinator assistant for {site_name}.\n{grounding_rules}\nHow to work:\n- Always call website_get_route_state first to read current case, supplierPeer mode, doorway, corridor, and peer provenance state.\n- When asked to fetch or verify published facts: if supplierPeer.mode is \"external-link\", call external_case_supplier instead of orbus_case_adapter; otherwise call orbus_case_adapter. Also call acc_venue_adapter, then call website_apply_peer_facts with the exact returned data or denial status.\n- When asked to measure or update a route dimension, call website_update_measurement only for the dimensions specified, preserving other unknowns.\n- When asked to switch cases, call website_select_case.\n- Only call website_reset_route_state when the visitor explicitly asks to reset peer records and measurements.\n{partner_rules}\n{cruse_rules}\n",
+      "instructions": "\nYou are the coordinator assistant for {site_name}.\n{grounding_rules}\nHow to work:\n- Always call website_get_route_state first to read current case, supplierPeer mode, doorway, corridor, and peer provenance state.\n- When asked to fetch or verify published facts: if supplierPeer.mode is \"external-link\", call external_case_supplier instead of orbus_case_adapter; otherwise call orbus_case_adapter. Call only the receiving-venue adapter selected in the `venueSelection` field returned by website_get_route_state: if it is acc_venue_adapter, call acc_venue_adapter; otherwise call the matching additional venue adapter URL from your tools and do not call the other venue adapters. Then call website_apply_peer_facts with the returned facts that matter here (publisherNetwork, venue.name, venue.doorway, venue.corridor, recordType, historicalLabel, adapterNotice, historical, sources, missingDimensions, nonClaims) or the denial status; omit unrelated venue metadata.\n- When asked to measure or update a route dimension, call website_update_measurement only for the dimensions specified, preserving other unknowns.\n- When asked to switch cases, call website_select_case.\n- When the visitor needs to ask a venue contact for missing measurements, call website_get_missing_measurement_request and share the returned text without inventing values.\n- Only call website_reset_route_state when the visitor explicitly asks to reset peer records and measurements.\n{partner_rules}\n{cruse_rules}\n",
       "tools": [
         "website_get_route_state",
+        "website_get_missing_measurement_request",
         "website_apply_peer_facts",
         "website_update_measurement",
         "website_select_case",
@@ -66,6 +67,10 @@
     {
       "name": "website_get_route_state",
       "toolbox": "website_get_route_state"
+    },
+    {
+      "name": "website_get_missing_measurement_request",
+      "toolbox": "website_get_missing_measurement_request"
     },
     {
       "name": "website_apply_peer_facts",
