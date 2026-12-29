@@ -2,6 +2,12 @@
 
 Any independent or team-operated Case Supplier site can plug into the PivotProof Bulky-Delivery Route Planner through the browser without editing any Planner (`planner/*`) or Router (`router/*`) source code, provided it implements this contract.
 
+> **Venue publishers:** use [`VENUE_ADAPTER_CONTRACT.md`](./VENUE_ADAPTER_CONTRACT.md)
+> and [`templates/venue-adapter/`](./templates/venue-adapter/) instead. A venue adapter
+> returns doorway dimensions and corridor widths W1/W2 (with explicit `null` values and
+> measurement endpoints) through the read action `get_venue_route_facts`. Add it to a
+> deployment config under `additionalVenues`; no planner geometry change is needed.
+
 ## 1. Hosting & Cognizant Open Agentic Web Artifacts
 
 Host a static Cognizant Open Agentic Web bundle on a distinct HTTP(S) origin with `Access-Control-Allow-Origin: *` on public discovery/network files (for example via `node scripts/serve_site.mjs <folder> --host <host> --port <port>`):

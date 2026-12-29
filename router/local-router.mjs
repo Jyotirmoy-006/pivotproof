@@ -147,6 +147,11 @@ function makeToolDecision(messages, tools) {
     useExternalSupplier && toolNames.has("external_case_supplier")
       ? "external_case_supplier"
       : "orbus_case_adapter";
+  const selectedVenueNetwork = routeState.venueSelection || "acc_venue_adapter";
+  const venueTool =
+    (toolNames.has(selectedVenueNetwork) && selectedVenueNetwork) ||
+    (toolNames.has("acc_venue_adapter") && "acc_venue_adapter") ||
+    null;
 
   if (
     (lower.includes("reset") || lower.includes("clear peer")) &&
@@ -224,14 +229,14 @@ function makeToolDecision(messages, tools) {
       };
     }
 
-    if (toolNames.has("acc_venue_adapter") && !calledNames.includes("acc_venue_adapter")) {
+    if (venueTool && !calledNames.includes(venueTool)) {
       return {
         toolCalls: [
           {
-            id: "call_peer_acc",
-            name: "acc_venue_adapter",
+            id: "call_peer_venue",
+            name: venueTool,
             arguments: JSON.stringify({
-              request: "Provide historical Albany Capital Center 2023 doorway/elevator dimensions and missing corridor facts.",
+              request: `Provide doorway/elevator dimensions and missing corridor facts for the selected receiving venue ${venueTool}.`,
             }),
           },
         ],
@@ -240,7 +245,7 @@ function makeToolDecision(messages, tools) {
 
     if (toolNames.has("website_apply_peer_facts") && !calledNames.includes("website_apply_peer_facts")) {
       const supplierRes = lastResultFor(supplierTool);
-      const accRes = lastResultFor("acc_venue_adapter");
+      const venueRes = venueTool ? lastResultFor(venueTool) : null;
 
       const parsePeer = (res, kind) => {
         if (!res) return { consented: false, declined: false, error: "Not contacted" };
@@ -288,17 +293,69 @@ function makeToolDecision(messages, tools) {
             },
           };
         }
+        const venue = inner.venue || {};
+        const doorway = venue.doorway || {};
+        const corridor = venue.corridor || null;
+        const elevator = venue.freightElevator || null;
         return {
           consented: true,
           declined: false,
           data: {
-            publisher: String(inner.publisher || inner.publisherNetwork || "acc_venue_adapter"),
+            publisher: String(inner.publisher || inner.publisherNetwork || venueTool),
+            publisherNetwork: String(inner.publisherNetwork || venueTool),
+            networkUrl: inner.networkUrl ? String(inner.networkUrl) : undefined,
             adapterNotice: String(inner.adapterNotice || ""),
             historical: Boolean(inner.historical ?? true),
+            recordType: inner.recordType ? String(inner.recordType) : undefined,
+            historicalLabel: inner.historicalLabel ? String(inner.historicalLabel) : undefined,
             retrievedAt: String(inner.retrievedAt || ""),
-            doorWidthIn: Number(inner.venue?.doorway?.widthIn ?? 114),
-            doorHeightIn: Number(inner.venue?.doorway?.heightIn ?? 92),
-            missingLabels: (inner.missingDimensions || []).map((m) => String(m.label || m)),
+            retrievedDate: inner.retrievedDate ? String(inner.retrievedDate) : undefined,
+            venue: {
+              name: String(venue.name || inner.publisher || venueTool),
+              loadingDockAddress: venue.loadingDockAddress ? String(venue.loadingDockAddress) : undefined,
+              shippingAddress: venue.shippingAddress ? String(venue.shippingAddress) : undefined,
+              exhibitHallLevel: venue.exhibitHallLevel ? String(venue.exhibitHallLevel) : undefined,
+              units: venue.units ? String(venue.units) : undefined,
+              doorway: {
+                label: doorway.label ? String(doorway.label) : undefined,
+                widthIn: doorway.widthIn ?? null,
+                heightIn: doorway.heightIn ?? null,
+              },
+              corridor: corridor
+                ? {
+                    approachWidthIn: corridor.approachWidthIn ?? null,
+                    afterWidthIn: corridor.afterWidthIn ?? null,
+                    ceilingHeightIn: corridor.ceilingHeightIn ?? null,
+                  }
+                : undefined,
+              freightElevator: elevator
+                ? {
+                    cabWidthIn: elevator.cabWidthIn ?? null,
+                    cabDepthIn: elevator.cabDepthIn ?? null,
+                    doorWidthIn: elevator.doorWidthIn ?? null,
+                    doorHeightIn: elevator.doorHeightIn ?? null,
+                    capacityLbs: elevator.capacityLbs ?? null,
+                  }
+                : undefined,
+            },
+            sources: (inner.sources || []).map((source) => ({
+              title: String(source.title || ""),
+              url: String(source.url || ""),
+              date: source.date ? String(source.date) : undefined,
+              historical: Boolean(source.historical),
+            })),
+            missingDimensions: (inner.missingDimensions || [])
+              .filter((m) => m?.key)
+              .map((m) => ({
+                key: String(m.key),
+                label: String(m.label || m.key),
+                reason: String(m.reason || ""),
+                endpoints:
+                  m.endpoints?.a && m.endpoints?.b
+                    ? { a: String(m.endpoints.a), b: String(m.endpoints.b) }
+                    : undefined,
+              })),
+            nonClaims: (inner.nonClaims || []).map(String),
           },
         };
       };
@@ -310,7 +367,7 @@ function makeToolDecision(messages, tools) {
             name: "website_apply_peer_facts",
             arguments: JSON.stringify({
               supplier: parsePeer(supplierRes, "supplier"),
-              venue: parsePeer(accRes, "venue"),
+              venue: parsePeer(venueRes, "venue"),
             }),
           },
         ],

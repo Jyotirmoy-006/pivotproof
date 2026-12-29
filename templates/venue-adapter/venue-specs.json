@@ -1,0 +1,66 @@
+{
+  "contract": "pivotproof-venue-adapter/v1",
+  "publisherNetwork": "{{NETWORK_NAME}}",
+  "adapterNotice": "{{ADAPTER_NOTICE}}",
+  "historical": false,
+  "recordType": "{{RECORD_TYPE}}",
+  "historicalLabel": "{{HISTORICAL_LABEL}}",
+  "retrievedDate": "{{RETRIEVED_DATE}}",
+  "sources": [
+    {
+      "title": "Replace with the venue record you actually read",
+      "url": "https://example.org/venue-record",
+      "date": "{{RETRIEVED_DATE}}",
+      "historical": false
+    }
+  ],
+  "venue": {
+    "name": "{{VENUE_NAME}}",
+    "doorway": {
+      "label": "Largest documented receiving doorway",
+      "widthIn": {{DOOR_WIDTH}},
+      "heightIn": {{DOOR_HEIGHT}}
+    },
+    "freightElevator": {
+      "cabWidthIn": null,
+      "cabDepthIn": null,
+      "doorWidthIn": null,
+      "doorHeightIn": null,
+      "capacityLbs": null
+    },
+    "corridor": {
+      "approachWidthIn": null,
+      "afterWidthIn": null,
+      "ceilingHeightIn": null
+    }
+  },
+  "missingDimensions": [
+    {
+      "key": "approachWidthIn",
+      "label": "Service corridor width (W1)",
+      "reason": "The record describes a service corridor but does not publish its clear width.",
+      "endpoints": {
+        "a": "Approach-corridor inner wall face (y = 0)",
+        "b": "Approach-corridor opposite wall face (y = W1)"
+      }
+    },
+    {
+      "key": "afterWidthIn",
+      "label": "Post-doorway / turning corridor width (W2)",
+      "reason": "No turning-corridor or vestibule clear width is published after the doorway.",
+      "endpoints": {
+        "a": "Inner corner wall face at the 90° turn (x = 0)",
+        "b": "Opposite Leg-2 wall face (x = W2)"
+      }
+    },
+    {
+      "key": "elevatorLandingDepthIn",
+      "label": "Freight elevator lobby / landing depth",
+      "reason": "Not published in the record; must NOT be inferred."
+    }
+  ],
+  "nonClaims": [
+    "Does NOT infer any corridor, landing, or turning dimension not present in the source record.",
+    "Does NOT claim any delivery occurred at this venue."
+  ]
+}

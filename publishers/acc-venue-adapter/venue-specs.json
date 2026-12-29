@@ -1,7 +1,9 @@
 {
   "adapterNotice": "Team-operated historical demo adapter referencing the Lucky Leaf Expo 2023 Exhibitor Manual for Albany Capital Center (historical April 2023 record; not operated by Albany Capital Center or Lucky Leaf Expo).",
+  "contract": "pivotproof-venue-adapter/v1",
   "publisherNetwork": "acc_venue_adapter",
   "historical": true,
+  "recordType": "historical",
   "historicalLabel": "HISTORICAL (April 14–15, 2023 — Lucky Leaf Expo Albany)",
   "retrievedDate": "2026-12-27",
   "sources": [
@@ -61,12 +63,20 @@
     {
       "key": "approachWidthIn",
       "label": "Service corridor width (W1)",
-      "reason": "The 2023 manual states 'via the service corridor' but does not publish the corridor width."
+      "reason": "The 2023 manual states 'via the service corridor' but does not publish the corridor width.",
+      "endpoints": {
+        "a": "Service-corridor inner wall face (y = 0)",
+        "b": "Service-corridor opposite wall face (y = W1)"
+      }
     },
     {
       "key": "afterWidthIn",
       "label": "Post-doorway / turning hall width (W2)",
-      "reason": "No turning-corridor or vestibule clearance width after the service corridor / doorway is published."
+      "reason": "No turning-corridor or vestibule clearance width after the service corridor / doorway is published.",
+      "endpoints": {
+        "a": "Inner corner wall face at the 90° turn (x = 0)",
+        "b": "Opposite Leg-2 wall face (x = W2)"
+      }
     },
     {
       "key": "elevatorLandingDepthIn",

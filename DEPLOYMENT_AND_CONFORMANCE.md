@@ -36,6 +36,31 @@ node .\scripts\apply_deployment.mjs --config .\deployment-config.production.exam
 6. Publisher badges/notices (`index.html`, `pelican-crate-hub/site.js`) and synthetic test catalog `sourceUrls` in `pelican-crate-hub/crate-catalog.json` (preserving external real manufacturer URLs such as `pelican.com`).
 7. CORS & router discovery via `scripts/serve_site.mjs` (`--cors-origin`) and `router/local-router.mjs` (reads `deployment-config.json` for bind host, port, `publicOrigin`, CORS, model ID, and exposes `/`, `/v1`, `/v1/models`).
 
+### Additional Venues (`additionalVenues`)
+
+A deployment config may add venue publishers beyond the single `venue` service. Scaffold
+one from the template, then list it:
+
+```powershell
+node .\scripts\new_venue_adapter.mjs --out .\publishers\harbor-venue-adapter --network harbor_venue_adapter --origin http://localhost:8085 --label "Harbor Expo Center" --door-width 108 --door-height 90
+node .\scripts\apply_deployment.mjs --config .\deployment-config.second-venue.example.json
+```
+
+`additionalVenues[]` entries accept `network`, `origin`, `frontMan`, `label`, and an
+optional `folder`. `apply_deployment.mjs` then:
+
+1. adds every venue URL to the planner `links.json`, `route_planner.hocon` `link_labels`
+   and front-man `tools`, and `agent-manifest.json` `allowed_peers`;
+2. writes `additionalVenues` into `planner/deployment-config.js`;
+3. sets the new venue's `llm_router.base_url` and bridge caller allowlist;
+4. builds and `--check`s the new `<network>.network.json`;
+5. includes the new publisher folder in the loopback audit.
+
+The venue contract is [`VENUE_ADAPTER_CONTRACT.md`](./VENUE_ADAPTER_CONTRACT.md). It
+returns doorway dimensions and corridor widths W1/W2 with explicit `null` values plus
+measurement endpoints, so no `planner/geometry.js` change is required. Verify it with
+`scripts/check_partner.mjs <venue network URL> --origin <planner origin>`.
+
 ### Tested Locally vs. Still Requiring Real Public Hosting
 
 - **Tested locally:**

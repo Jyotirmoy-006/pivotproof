@@ -76,6 +76,7 @@
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
       "get_route_state",
+      "get_missing_measurement_request",
       "apply_peer_facts",
       "update_measurement",
       "select_case",
