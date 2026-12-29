@@ -32,7 +32,7 @@ class PlannerSiteActions {
     actions.register({
       name: "apply_peer_facts",
       description:
-        "Record facts or visitor consent/denial status returned by the Orbus Case Supplier and Albany Capital Center Receiving Venue peer networks.",
+        "Record facts or visitor consent/denial status returned by the Orbus Case Supplier and the selected Receiving Venue peer network.",
       effect: "write",
       inputSchema: {
         type: "object",

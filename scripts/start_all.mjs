@@ -47,6 +47,26 @@ const siteArgs = (folder, key, logName) => {
   return args;
 };
 
+const additionalVenueArgs = (venue) => {
+  if (!venue?.folder) return null;
+  const url = new URL(venue.origin);
+  const bindHost = url.hostname.replace(/^\[|\]$/g, "");
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  const args = [
+    serveScript,
+    path.resolve(ROOT, venue.folder),
+    "--host",
+    bindHost,
+    "--port",
+    String(port),
+    "--cors-origin",
+    corsArtifacts,
+  ];
+  if (url.hostname) args.push("--open-as", url.hostname);
+  if (logDir) args.push("--log", path.join(logDir, `${venue.network}.jsonl`));
+  return args;
+};
+
 const procs = [
   launch("router", [
     routerScript,
@@ -64,6 +84,11 @@ const procs = [
   launch("acc-peer", siteArgs(path.join(ROOT, "publishers", "acc-venue-adapter"), "venue", "acc-peer.jsonl")),
   launch("pelican-peer", siteArgs(path.join(ROOT, "publishers", "pelican-crate-hub"), "externalSupplier", "pelican-peer.jsonl")),
 ];
+
+for (const venue of cfg.additionalVenues || []) {
+  const args = additionalVenueArgs(venue);
+  if (args) procs.push(launch(`${venue.network}-peer`, args));
+}
 
 function shutdown() {
   for (const p of procs) p.kill();

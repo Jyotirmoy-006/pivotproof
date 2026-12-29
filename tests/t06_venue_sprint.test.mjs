@@ -216,6 +216,89 @@ test("T06 restored sessions require fresh peer verification and the irreversible
   }
 });
 
+test("T06 switching venue identity clears the previous venue's measured width and doorway", () => {
+  RoutePlannerApp.page.resetState();
+  RoutePlannerApp.page.updateMeasurement({
+    approachWidthIn: 47.25,
+    sourceKind: "coordinator-manual-in",
+    sourceLabel: "Measured at the first venue",
+    uncertaintyIn: null,
+  });
+  assert.equal(RoutePlannerApp.state.corridor.approachWidthIn, 47.25);
+  assert.equal(RoutePlannerApp.state.doorway.widthIn, 114);
+
+  const switched = RoutePlannerApp.page.applyPeerFacts({
+    venue: {
+      consented: true,
+      data: {
+        publisherNetwork: "t06_second_venue_adapter",
+        networkUrl: "http://localhost:8095/t06_second_venue_adapter",
+        recordType: "synthetic-template-example",
+        historical: false,
+        venue: {
+          name: "T06 Second Venue",
+          doorway: { widthIn: 100, heightIn: 86 },
+        },
+      },
+    },
+  });
+
+  assert.equal(switched.corridor.approachWidthIn, null, "first venue's measured W1 must not survive the switch");
+  assert.equal(switched.corridor.afterWidthIn, null);
+  assert.equal(switched.doorway.widthIn, 100);
+  assert.equal(switched.doorway.heightIn, 86);
+  assert.equal(switched.peerStatus.venueNetwork, "t06_second_venue_adapter");
+  assert.equal(switched.venueSelection, "t06_second_venue_adapter");
+  assert.match(switched.provenance.approachWidthIn, /T06 Second Venue|t06_second_venue_adapter/);
+  assert.doesNotMatch(switched.provenance.approachWidthIn, /ACC 2023|Albany/);
+
+  const request = buildMeasurementRequest(RoutePlannerApp.getEvaluationBundle());
+  assert.ok(request.measurements.some((m) => m.key === "approachWidthIn"));
+  assert.ok(request.measurements.some((m) => m.key === "afterWidthIn"));
+});
+
+test("T06 restoring a session then refreshing only the venue keeps the supplier unverified", () => {
+  RoutePlannerApp.page.resetState();
+  RoutePlannerApp.state.supplierPeer = { mode: "external-link", url: "https://supplier.example/cases" };
+  RoutePlannerApp.state.peerStatus.supplierMode = "cognizant-peer-verified";
+  RoutePlannerApp.state.peerStatus.venueMode = "cognizant-peer-verified";
+  RoutePlannerApp.state.peerStatus.venueNetwork = "t06_second_venue_adapter";
+  RoutePlannerApp.state.peerStatus.venueUrl = "http://localhost:8095/t06_second_venue_adapter";
+  RoutePlannerApp.state.peerStatus.venueName = "T06 Second Venue";
+  const snapshot = RoutePlannerApp.page.exportSession().snapshot;
+
+  RoutePlannerApp.page.loadPreset("real-records");
+  const imported = RoutePlannerApp.page.importSession(snapshot);
+  assert.equal(imported.ok, true);
+  assert.equal(imported.session.livePeerVerificationRequired, true);
+  assert.equal(imported.peerStatus.supplierVerifiedThisSession, false);
+  assert.equal(imported.peerStatus.venueVerifiedThisSession, false);
+
+  const venueOnly = RoutePlannerApp.page.applyPeerFacts({
+    venue: {
+      consented: true,
+      data: {
+        publisherNetwork: "t06_second_venue_adapter",
+        networkUrl: "http://localhost:8095/t06_second_venue_adapter",
+        venue: {
+          name: "T06 Second Venue",
+          doorway: { widthIn: 100, heightIn: 86 },
+          corridor: { approachWidthIn: 50, afterWidthIn: 52, ceilingHeightIn: null },
+        },
+      },
+    },
+  });
+  assert.equal(venueOnly.peerStatus.venueVerifiedThisSession, true);
+  assert.equal(venueOnly.peerStatus.supplierVerifiedThisSession, false);
+  assert.equal(venueOnly.session.livePeerVerificationRequired, true, "supplier must still require re-verification");
+
+  const both = RoutePlannerApp.page.applyPeerFacts({
+    supplier: { consented: true, data: { publisher: "Supplier", cases: [] } },
+  });
+  assert.equal(both.peerStatus.supplierVerifiedThisSession, true);
+  assert.equal(both.session.livePeerVerificationRequired, false);
+});
+
 test("T06 venue adapter template scaffolds a valid pivotproof-venue-adapter/v1 contract with a read-only bridge", async () => {
   await withTempDir(async (dir) => {
     const outDir = path.join(dir, "venue-site");
@@ -362,6 +445,21 @@ test("T06 a second venue can be added to deployment-config and queried by route_
     assert.doesNotMatch(venueState.provenance.doorway, /acc_venue_adapter/);
     assert.equal(venueState.corridor.afterWidthIn, null);
     assert.match(venueState.provenance.afterWidthIn, new RegExp(`Not published by ${network}`));
+
+    deployedPlanner.RoutePlannerApp.page.updateMeasurement({ approachWidthIn: 47.25 });
+    const switchedBack = deployedPlanner.RoutePlannerApp.page.selectVenue("acc_venue_adapter");
+    assert.equal(switchedBack.ok, true);
+    assert.equal(switchedBack.venueSelection, "acc_venue_adapter");
+    assert.equal(switchedBack.corridor.approachWidthIn, null);
+    assert.equal(switchedBack.peerStatus.venueConsented, false);
+
+    deployedPlanner.RoutePlannerApp.page.updateMeasurement({ approachWidthIn: 47.25 });
+    const switchedToSecond = deployedPlanner.RoutePlannerApp.page.selectVenue(network);
+    assert.equal(switchedToSecond.ok, true);
+    assert.equal(switchedToSecond.venueSelection, network);
+    assert.equal(switchedToSecond.corridor.approachWidthIn, null);
+    assert.equal(switchedToSecond.peerStatus.venueConsented, false);
+    assert.match(switchedToSecond.provenance.approachWidthIn, /Cleared prior venue measurements/);
 
     const deployedActions = await import(pathToFileURL(path.join(outDir, "planner", "site-actions.js")).href);
     const actionRegistry = new ActionRegistry();

@@ -53,6 +53,18 @@ class PlannerUI {
     this.render(this.latestBundle);
   }
 
+  buildPeerVerificationPrompt() {
+    const selected = RoutePlannerApp.getSelectedVenue();
+    const supplier =
+      RoutePlannerApp.state.supplierPeer.mode === "external-link"
+        ? "case catalog from the connected external supplier"
+        : "Orbus case dimensions";
+    const venue = selected.isDefault
+      ? "historical Albany Capital Center route facts"
+      : `route facts from the selected receiving venue ${selected.label} (${selected.network} at ${selected.url}); call only that venue adapter and do not call other venue adapters`;
+    return `Fetch ${supplier} and ${venue}, then evaluate the route.`;
+  }
+
   async triggerPeerVerification(customPrompt = null) {
     const btn = document.getElementById("btn-verify-peers");
     if (!AssistantMount.engine) {
@@ -69,11 +81,7 @@ class PlannerUI {
       if (!ok) return;
     }
     if (btn) btn.disabled = true;
-    const promptText =
-      customPrompt ||
-      (RoutePlannerApp.state.supplierPeer.mode === "external-link"
-        ? "Fetch case catalog from the connected external supplier and historical Albany Capital Center route facts, then evaluate the route."
-        : "Fetch Orbus case dimensions and historical Albany Capital Center route facts, then evaluate the route.");
+    const promptText = customPrompt || this.buildPeerVerificationPrompt();
     try {
       const input = document.querySelector("#ns-input");
       const send = document.querySelector("#ns-send");
@@ -134,9 +142,7 @@ class PlannerUI {
       this.stopReplay();
       this.replayProgress = 0;
       AssistantMount.bindExternalSupplierLink(res.supplierPeer.url);
-      await this.triggerPeerVerification(
-        "Fetch case catalog from the connected external supplier and historical Albany Capital Center route facts, then evaluate the route."
-      );
+      await this.triggerPeerVerification(this.buildPeerVerificationPrompt());
     });
 
     // Judge presets
@@ -152,6 +158,13 @@ class PlannerUI {
       this.stopReplay();
       this.replayProgress = 0;
       RoutePlannerApp.page.selectCase(e.target.value);
+    });
+    document.getElementById("venue-select")?.addEventListener("change", (e) => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      this.comparisonReadings = { ar: null, ruler: null };
+      const res = RoutePlannerApp.page.selectVenue(e.target.value);
+      if (!res.ok) alert(res.reason);
     });
     document.getElementById("orientation-select")?.addEventListener("change", (e) => {
       this.stopReplay();
@@ -413,13 +426,11 @@ class PlannerUI {
     if (panel) panel.classList.toggle("request-pending", request.hasMissingMeasurements);
     const venuesLine = document.getElementById("venue-publishers-line");
     if (venuesLine) {
+      const selected = RoutePlannerApp.getSelectedVenue();
       const venues = bundle.deployment?.additionalVenues || [];
-      venuesLine.hidden = venues.length === 0;
       venuesLine.textContent = venues.length
-        ? `Additional venue publishers configured for this deployment: ${venues
-            .map((v) => `${v.label || v.network} (${v.url})`)
-            .join(", ")}`
-        : "";
+        ? `Selected: ${selected.label} (${selected.network}). ${venues.length} additional venue publisher(s) configured.`
+        : `Selected: ${selected.label} (${selected.network}).`;
     }
   }
 
@@ -988,6 +999,24 @@ class PlannerUI {
           })
           .join("");
       }
+    }
+
+    const venueSel = document.getElementById("venue-select");
+    if (venueSel) {
+      const options = RoutePlannerApp.getVenueOptions();
+      const signature = options.map((option) => `${option.network}:${option.label}`).join("|");
+      if (venueSel.dataset.signature !== signature) {
+        venueSel.replaceChildren(
+          ...options.map((option) => {
+            const el = document.createElement("option");
+            el.value = option.network;
+            el.textContent = option.label;
+            return el;
+          })
+        );
+        venueSel.dataset.signature = signature;
+      }
+      venueSel.value = bundle.venueSelection;
     }
 
     const supStatusEl = document.getElementById("supplier-connect-status");

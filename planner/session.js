@@ -54,6 +54,7 @@ export function buildSessionSnapshot(state, { savedAt = new Date().toISOString()
     savedAt,
     scenarioMode: state.scenarioMode,
     scenarioLabel: state.scenarioLabel,
+    venueSelection: state.venueSelection,
     activeCaseId: state.activeCaseId,
     cases: state.cases,
     supplierPeer: state.supplierPeer,
@@ -109,6 +110,7 @@ export function parseSessionPayload(payload) {
   if (!Array.isArray(raw.cases)) errors.push("cases must be an array.");
   if (!raw.tolerances || typeof raw.tolerances !== "object") errors.push("tolerances must be an object.");
   if (raw.activeCaseId != null && typeof raw.activeCaseId !== "string") errors.push("activeCaseId must be a string or null.");
+  if (raw.venueSelection != null && typeof raw.venueSelection !== "string") errors.push("venueSelection must be a string or null.");
   if (raw.savedAt != null && typeof raw.savedAt !== "string") errors.push("savedAt must be an ISO date string.");
 
   const finiteOrNull = (value) => value == null || (typeof value === "number" && Number.isFinite(value));
