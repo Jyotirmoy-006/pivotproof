@@ -164,10 +164,8 @@ export class AssistantMount {
       detail: info.requestText || "",
     });
     const answer = AssistantMount.defaultConsent(info);
-    AssistantMount.mirrorConsentAtConnectionPoint(info);
     AssistantMount.focusConsentCard();
     const decision = await answer;
-    AssistantMount.clearMirroredConsent();
     RoutePlannerApp.recordTraceEvent({
       eventType: "consent_decision",
       peerOrigin: info.peerOrigin,
@@ -180,52 +178,6 @@ export class AssistantMount {
     });
     AssistantMount.keepFocusInChat();
     return decision;
-  }
-
-  static mirrorConsentAtConnectionPoint(info) {
-    const host = document.getElementById("supplier-consent-host");
-    if (!host) return;
-    const cards = document.querySelectorAll("#ns-msgs .ns-consent");
-    const card = cards[cards.length - 1];
-    if (!card) return;
-
-    const btns = [...card.querySelectorAll("button")];
-    const wrap = document.createElement("div");
-    wrap.className = "live-consent-card";
-    wrap.setAttribute("role", "group");
-    wrap.setAttribute("aria-label", `Consent required for ${info.peerLabel || info.peerOrigin}`);
-
-    const title = document.createElement("div");
-    title.style.fontWeight = "800";
-    title.style.color = "#0f766e";
-    title.textContent = `Supplier / Peer Consent Required: ${info.peerLabel || info.peerOrigin}`;
-
-    const meta = document.createElement("div");
-    meta.style.marginTop = "4px";
-    meta.style.color = "#334155";
-    meta.textContent = `Origin: ${info.peerOrigin || ""} — ${info.requestText || "Allow this request?"}`;
-
-    const actions = document.createElement("div");
-    actions.className = "live-consent-actions";
-    for (const origBtn of btns) {
-      const mirrorBtn = document.createElement("button");
-      mirrorBtn.type = "button";
-      const label = origBtn.textContent.trim();
-      mirrorBtn.textContent = label;
-      mirrorBtn.className = /allow/i.test(label) ? "btn-mini teal-mini" : "btn-mini";
-      mirrorBtn.addEventListener("click", () => {
-        origBtn.click();
-      });
-      actions.appendChild(mirrorBtn);
-    }
-
-    wrap.append(title, meta, actions);
-    host.replaceChildren(wrap);
-  }
-
-  static clearMirroredConsent() {
-    const host = document.getElementById("supplier-consent-host");
-    if (host) host.replaceChildren();
   }
 
   static focusConsentCard() {

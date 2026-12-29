@@ -277,7 +277,7 @@ test("T05 HTTPS production browser requests & camera-optional UI workflow issue 
     );
     assert.ok(!/47\.0|47\.1|3\.92/.test(step1.result.value.b1Text), `Button 1 label should be neutral: ${step1.result.value.b1Text}`);
     assert.ok(!/47\.0|3\.92/.test(step1.result.value.b2Text), `Button 2 label should be neutral: ${step1.result.value.b2Text}`);
-    assert.equal(step1.result.value.headline1, "Measure this width again");
+    assert.equal(step1.result.value.headline1, "Remeasure this span");
     assert.equal(step1.result.value.replayDisabled, false);
     assert.match(step1.result.value.trackingPill, /LOCKED/);
     assert.match(step1.result.value.readout1, /47\.18"/);
@@ -654,7 +654,7 @@ test("T05.1 Real HTTPS socket rehearsal: 5 built TLS services, normal consent UI
 
     assert.ok(!/47\.0|47\.1|3\.92/.test(walk.btn1));
     assert.ok(!/47\.0|3\.92/.test(walk.btn2));
-    assert.equal(walk.reading1Headline, "Measure this width again");
+    assert.equal(walk.reading1Headline, "Remeasure this span");
     assert.match(walk.reading1Text, /47\.18"/);
     assert.equal(walk.replayEnabled, true);
     assert.equal(walk.reading2Headline, "Demonstrated across stated interval");

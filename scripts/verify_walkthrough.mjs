@@ -6,7 +6,7 @@
  *   2. Unavailable peer URL -> clean UNAVAILABLE / UNRESOLVED without silent fallback
  *   3. Unfamiliar 3rd supplier (:8084/pelican_crate_hub) -> consent, fetch, case switch
  *   4. Default consented published records -> Tabletop -> Camera-Optional Fixed-Wall Route
- *      (Reading 1 AR pick -> "Measure this width again" + midpoint replay, then Reading 2
+ *      (Reading 1 AR pick -> "Remeasure this span" + midpoint replay, then Reading 2
  *       refined 3.92 in @ 1:12 -> "Demonstrated across stated interval")
  *
  * Optional flags:
@@ -235,7 +235,7 @@ async function main() {
         explanation: document.getElementById('decision-explanation-turn').textContent,
       };
     })()`);
-    assert.equal(reading1_ar.headline, "Measure this width again");
+    assert.equal(reading1_ar.headline, "Remeasure this span");
     assert.equal(reading1_ar.replayAvailable, true);
     assert.ok(reading1_ar.interval.w2Lo <= 47.04 && 47.04 <= reading1_ar.interval.w2Hi);
 
