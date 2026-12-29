@@ -153,6 +153,7 @@ export function createFreshCustomSnapshot() {
     unitSystem: "in",
     caseSourceMode: "supplier",
     activeCaseId: "ocf",
+    venueSelection: defaultVenueOption().network,
     customCase: {
       id: "custom-user-case",
       name: "My Custom Rigid Case",
@@ -382,6 +383,7 @@ export class RoutePlannerApp {
       unitSystem: s.unitSystem,
       caseSourceMode: s.caseSourceMode,
       activeCaseId: s.activeCaseId,
+      venueSelection: s.venueSelection,
       customCase: cloneSnapshot(s.customCase),
       orientation: s.orientation,
       doorway: cloneSnapshot(s.doorway),
@@ -813,6 +815,9 @@ export class RoutePlannerApp {
       s.unitSystem = snap.unitSystem;
       s.caseSourceMode = snap.caseSourceMode;
       s.activeCaseId = snap.activeCaseId;
+      if (snap.venueSelection) {
+        s.venueSelection = snap.venueSelection;
+      }
       s.customCase = snap.customCase;
       s.orientation = snap.orientation;
       s.doorway = snap.doorway;
@@ -869,6 +874,7 @@ export class RoutePlannerApp {
         `Cleared prior venue measurements. Verify ${option.label} to fetch its doorway and corridor facts.`
       );
       s.version += 1;
+      RoutePlannerApp._saveCustomSnapshot();
       RoutePlannerApp.notify();
       return { ok: true, ...RoutePlannerApp.page.getState() };
     },

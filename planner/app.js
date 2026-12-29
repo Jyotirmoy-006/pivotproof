@@ -1084,8 +1084,15 @@ class PlannerUI {
       const res = renderBlueprintSvg(svg, this.latestBundle, this.replayProgress, this.focusedSpan);
       if (res?.activePose) {
         const deg = ((res.activePose.theta * 180) / Math.PI).toFixed(1);
-        const clr = res.liveClearance ? `${res.liveClearance.clearanceIn.toFixed(2)}"` : "n/a";
-        readout = `Pose: x=${res.activePose.x.toFixed(1)}", y=${res.activePose.y.toFixed(1)}", θ=${deg}° | Min wall clearance: ${clr}`;
+        const unit = this.latestBundle?.unitSystem || "in";
+        const clr = res.liveClearance
+          ? unit === "cm"
+            ? `${inchesToCm(res.liveClearance.clearanceIn).toFixed(2)} cm (${res.liveClearance.clearanceIn.toFixed(2)}")`
+            : `${res.liveClearance.clearanceIn.toFixed(2)}"`
+          : "n/a";
+        const xTxt = unit === "cm" ? `${inchesToCm(res.activePose.x).toFixed(1)} cm` : `${res.activePose.x.toFixed(1)}"`;
+        const yTxt = unit === "cm" ? `${inchesToCm(res.activePose.y).toFixed(1)} cm` : `${res.activePose.y.toFixed(1)}"`;
+        readout = `Pose: x=${xTxt}, y=${yTxt}, θ=${deg}° | Min wall clearance: ${clr}`;
       }
     }
     if (this.viewer3D && (this.viewMode === "3d" || this.viewMode === "ar")) {

@@ -62,28 +62,11 @@
             <button id="btn-case-custom" type="button" class="seg-btn" aria-pressed="false">Enter custom rigid case</button>
           </div>
 
-          <!-- Supplier Case Block + Visible Consent Point -->
+          <!-- Supplier Case Block -->
           <div id="supplier-case-panel">
             <div class="field">
               <label for="case-select">Supplier Case Catalog</label>
               <select id="case-select"></select>
-            </div>
-            <div id="supplier-consent-box" class="consent-point-box">
-              <div class="field" style="margin-bottom:8px;">
-                <label for="venue-select">Receiving Venue Adapter (Optional Peer)</label>
-                <select id="venue-select"></select>
-                <p id="venue-publishers-line" class="muted" style="font-size:11.5px;margin:4px 0 0;"></p>
-              </div>
-              <div class="consent-point-head">
-                <span id="supplier-connect-status" class="muted" style="font-size:12px;">
-                  Active supplier: Orbus OCF Adapter (reference snapshot)
-                </span>
-                <div class="consent-point-actions">
-                  <button id="btn-verify-peers" type="button" class="btn-mini teal-mini">Verify Supplier &amp; Venue Peers</button>
-                  <button id="btn-jump-ext-supplier" type="button" class="btn-mini">Use external supplier URL…</button>
-                </div>
-              </div>
-              <div id="supplier-consent-host" aria-live="polite"></div>
             </div>
           </div>
 
@@ -128,6 +111,25 @@
               <option value="flat-casters">Base-down / Casters-down (L × W floor footprint, H tall)</option>
               <option value="upright-edge">Upright on edge (L × H floor footprint, W tall)</option>
             </select>
+          </div>
+
+          <!-- Venue Selector & Peer Consent Point (always visible for both Supplier & Custom Case) -->
+          <div id="supplier-consent-box" class="consent-point-box" style="margin-top:10px;">
+            <div class="field" style="margin-bottom:8px;">
+              <label for="venue-select">Receiving Venue Adapter (Optional Peer)</label>
+              <select id="venue-select"></select>
+              <p id="venue-publishers-line" class="muted" style="font-size:11.5px;margin:4px 0 0;"></p>
+            </div>
+            <div class="consent-point-head">
+              <span id="supplier-connect-status" class="muted" style="font-size:12px;">
+                Active supplier: Orbus OCF Adapter (reference snapshot)
+              </span>
+              <div class="consent-point-actions">
+                <button id="btn-verify-peers" type="button" class="btn-mini teal-mini">Verify Supplier &amp; Venue Peers</button>
+                <button id="btn-jump-ext-supplier" type="button" class="btn-mini">Use external supplier URL…</button>
+              </div>
+            </div>
+            <div id="supplier-consent-host" aria-live="polite"></div>
           </div>
         </div>
 

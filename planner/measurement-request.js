@@ -56,8 +56,19 @@ function caseDimsOf(bundle) {
   };
 }
 
+function fmtDimForRequest(inVal, unit, rawObj = null) {
+  if (inVal == null) return "OMITTED";
+  if (unit === "cm") {
+    const rawNum = rawObj?.unit === "cm" ? rawObj.num : null;
+    return `${formatLengthInUnit(inVal, "cm", rawNum)} (${formatInches(inVal)})`;
+  }
+  return formatInches(inVal);
+}
+
 function describeCase(bundle) {
   const c = bundle.activeCase;
+  const unit = bundle.unitSystem || "in";
+  const raw = bundle.rawInputs || {};
   if (!c) {
     return {
       name: "No consented case selected",
@@ -68,10 +79,9 @@ function describeCase(bundle) {
       provenance: bundle.provenance?.caseDims || "No supplier provenance",
     };
   }
-  const dim = (v) => (v == null ? "OMITTED" : `${formatInches(v)}`);
   return {
     name: c.name,
-    dimensions: `${dim(c.lengthIn)} × ${dim(c.widthIn)} × ${dim(c.heightIn)} (L × W × H)`,
+    dimensions: `${fmtDimForRequest(c.lengthIn, unit, raw.customLength)} × ${fmtDimForRequest(c.widthIn, unit, raw.customWidth)} × ${fmtDimForRequest(c.heightIn, unit, raw.customHeight)} (L × W × H)`,
     recordType: c.recordType || null,
     publishedDate: c.publishedDate || null,
     sourceUrls: Array.isArray(c.sourceUrls) ? c.sourceUrls : [],
@@ -83,15 +93,29 @@ function describeDoorway(bundle) {
   const d = bundle.evaluation?.doorwayResult;
   const dims = bundle.doorway || {};
   const caseDims = caseDimsOf(bundle);
-  const widthText = dims.widthIn == null ? "Unknown" : formatInches(dims.widthIn);
-  const heightText = dims.heightIn == null ? "Unknown" : formatInches(dims.heightIn);
+  const unit = bundle.unitSystem || "in";
+  const raw = bundle.rawInputs || {};
+  const widthText = dims.widthIn == null ? "Unknown" : fmtDimForRequest(dims.widthIn, unit, raw.doorWidthIn);
+  const heightText = dims.heightIn == null ? "Unknown" : fmtDimForRequest(dims.heightIn, unit, raw.doorHeightIn);
   let status = "UNRESOLVED";
   let detail = "Doorway facts are missing.";
   if (d?.outcome === OUTCOME.DEMONSTRATED) {
     status = "DEMONSTRATED";
     const marginParts = [];
-    if (d.narrowWidthClearanceIn != null) marginParts.push(`narrow-side margin ${d.narrowWidthClearanceIn.toFixed(2)}" total`);
-    if (d.heightClearanceIn != null) marginParts.push(`height margin ${d.heightClearanceIn.toFixed(2)}"`);
+    if (d.narrowWidthClearanceIn != null) {
+      marginParts.push(
+        unit === "cm"
+          ? `narrow-side margin ${formatLengthInUnit(d.narrowWidthClearanceIn, "cm")} (${d.narrowWidthClearanceIn.toFixed(2)}" total)`
+          : `narrow-side margin ${d.narrowWidthClearanceIn.toFixed(2)}" total`
+      );
+    }
+    if (d.heightClearanceIn != null) {
+      marginParts.push(
+        unit === "cm"
+          ? `height margin ${formatLengthInUnit(d.heightClearanceIn, "cm")} (${d.heightClearanceIn.toFixed(2)}")`
+          : `height margin ${d.heightClearanceIn.toFixed(2)}"`
+      );
+    }
     detail = `Clears at ${widthText} × ${heightText}${marginParts.length ? ` (${marginParts.join(", ")})` : ""}${
       d.fitsBroadSideToo === false && caseDims ? `; broad-side-first (${formatInches(caseDims.footprintLongIn)}) would not clear` : ""
     }.`;
@@ -155,47 +179,48 @@ function requiredMinimumFor(key, bundle) {
   return { minimumIn: null, basis: "not computable without case facts" };
 }
 
-function fallbackEndpoints(key, requiredMinimumIn, bundle) {
-  const doorOffset = DEFAULT_LAYOUT_CONSTANTS.doorOffsetFromCornerIn;
-  const wallT = DEFAULT_LAYOUT_CONSTANTS.wallThicknessIn;
-  const span = requiredMinimumIn != null ? requiredMinimumIn : 60;
-  const targetLabel = "Required clearance target R (solver-derived threshold — NOT an observed wall)";
+function humanPhysicalEndpoints(key) {
   if (key === "approachWidthIn") {
-    return formatEndpoints({
-      labelA: "Endpoint A (Service corridor inner wall, y = 0)",
-      labelB: targetLabel,
-      a: { x: -doorOffset - wallT - 20, y: 0, z: 0 },
-      b: { x: -doorOffset - wallT - 20, y: span, z: 0 },
-    });
+    return {
+      aLabel: "Endpoint A (Inner approach hallway wall leading into the 90° turn)",
+      bLabel: "Endpoint B (Opposite outer wall face across the hallway before the turn)",
+      summary:
+        "Endpoint A (Inner approach hallway wall leading into the 90° turn) ↔ Endpoint B (Opposite outer wall face across the hallway before the turn)",
+    };
   }
   if (key === "afterWidthIn") {
-    return formatEndpoints({
-      labelA: "Endpoint A (Inner corner wall, x = 0)",
-      labelB: targetLabel,
-      a: { x: 0, y: -22, z: 0 },
-      b: { x: span, y: -22, z: 0 },
-    });
+    return {
+      aLabel: "Endpoint A (Inner corner wall, x = 0) — inside corner wall edge of the 90° turn",
+      bLabel: "Endpoint B (Opposite outer wall face straight across the hallway after the turn)",
+      summary:
+        "Endpoint A (Inner corner wall, x = 0) — inside corner wall edge of the 90° turn ↔ Endpoint B (Opposite outer wall face straight across the hallway after the turn)",
+    };
   }
   if (key === "doorWidthIn") {
-    const w1 = bundle.corridor?.approachWidthIn ?? 72;
-    const y0 = Math.max(0, (w1 - span) / 2);
-    return formatEndpoints({
-      labelA: "Endpoint A (Lower doorjamb face)",
-      labelB: "Endpoint B (Upper doorjamb face)",
-      a: { x: -doorOffset - wallT / 2, y: y0, z: 0 },
-      b: { x: -doorOffset - wallT / 2, y: y0 + span, z: 0 },
-    });
+    return {
+      aLabel: "Endpoint A (Left/inner clear doorjamb face)",
+      bLabel: "Endpoint B (Opposite clear doorjamb face, excluding hardware/hinges)",
+      summary:
+        "Endpoint A (Left/inner clear doorjamb face) ↔ Endpoint B (Opposite clear doorjamb face, excluding hardware/hinges)",
+    };
   }
   if (key === "doorHeightIn") {
-    const w1 = bundle.corridor?.approachWidthIn ?? 60;
-    return formatEndpoints({
-      labelA: "Endpoint A (Finished floor threshold, z = 0)",
-      labelB: "Endpoint B (Lowest doorway header/closer)",
-      a: { x: -doorOffset - wallT / 2, y: w1 / 2, z: 0 },
-      b: { x: -doorOffset - wallT / 2, y: w1 / 2, z: span },
-    });
+    return {
+      aLabel: "Endpoint A (Finished floor threshold)",
+      bLabel: "Endpoint B (Lowest doorway header, seal, or door closer arm)",
+      summary:
+        "Endpoint A (Finished floor threshold) ↔ Endpoint B (Lowest doorway header, seal, or door closer arm)",
+    };
   }
   return null;
+}
+
+function fallbackEndpoints(key, requiredMinimumIn, bundle) {
+  return humanPhysicalEndpoints(key) || {
+    aLabel: "Endpoint A",
+    bLabel: "Endpoint B",
+    summary: "Endpoint A ↔ Endpoint B",
+  };
 }
 
 function currentValueText(key, bundle) {
@@ -235,8 +260,7 @@ function collectRemeasure(bundle) {
   if (observed == null) return null;
   const g = bundle.evaluation?.measurementGuidance;
   const ov = bundle.evaluation?.requiredSpanOverlay;
-  const endpoints =
-    g?.primaryField === "afterWidthIn" ? formatEndpoints(g.endpoints) : formatEndpoints(ov ? { a: ov.a, b: ov.b, labelA: "Endpoint A (inner corner wall, x = 0)", labelB: "Endpoint B (opposite Leg-2 wall face)" } : null);
+  const endpoints = humanPhysicalEndpoints("afterWidthIn");
   const interval = dec.interval
     ? {
         loIn: dec.interval.w2Lo,
@@ -264,6 +288,7 @@ function collectRemeasure(bundle) {
 }
 
 function renderText(request) {
+  const unitLabel = request.unitSystem === "cm" ? "centimetres (cm)" : "inches (in)";
   const lines = [];
   lines.push("PIVOTPROOF — VENUE MEASUREMENT REQUEST");
   lines.push(`Generated: ${request.generatedAt}`);
@@ -294,11 +319,16 @@ function renderText(request) {
     request.measurements.forEach((m, i) => {
       lines.push(`   ${i + 1}. ${m.label}${m.axis ? ` [${m.axis}]` : ""}`);
       lines.push(`      Current value: ${m.currentText}`);
+      lines.push(`      Units to use: ${unitLabel}`);
       lines.push(`      How to measure: ${m.measurementInstruction}`);
       if (m.endpoints) lines.push(`      Measure between: ${m.endpoints.summary}`);
       lines.push(
         `      Minimum clearance needed: ${
-          m.requiredMinimumIn != null ? `${formatInches(m.requiredMinimumIn)}${request.unitSystem === "cm" ? ` / ${formatLengthInUnit(m.requiredMinimumIn, "cm")}` : ""} (${m.requiredMinimumBasis})` : m.requiredMinimumBasis
+          m.requiredMinimumIn != null
+            ? request.unitSystem === "cm"
+              ? `${formatLengthInUnit(m.requiredMinimumIn, "cm")} (${formatInches(m.requiredMinimumIn)}) (${m.requiredMinimumBasis})`
+              : `${formatInches(m.requiredMinimumIn)} (${m.requiredMinimumBasis})`
+            : m.requiredMinimumBasis
         }`
       );
       if (m.note) lines.push(`      Note: ${m.note}`);
@@ -309,6 +339,7 @@ function renderText(request) {
     lines.push("");
     lines.push('4) "Measure this width again" — the observed reading is ambiguous');
     lines.push(`   Span: ${request.remeasure.label} [W2]`);
+    lines.push(`   Units to use: ${unitLabel}`);
     lines.push(
       `   Observed: ${request.remeasure.observedText}${
         request.remeasure.uncertaintyIn ? ` ±${Number(request.remeasure.uncertaintyIn).toFixed(2)}"` : ""
@@ -325,7 +356,7 @@ function renderText(request) {
   lines.push("SCOPE");
   lines.push(`   ${request.scopeNote}`);
   lines.push(
-    "   Please reply with the measured span(s) in inches and the exact wall faces used, so the coordinator can re-run the deterministic check."
+    `   Please reply with the measured span(s) in ${unitLabel} (or label clearly if using another unit) and name the two wall faces used, so the coordinator can re-run the deterministic check.`
   );
   return lines.join("\n");
 }
@@ -343,18 +374,16 @@ export function buildMeasurementRequest(bundle) {
   const sideTol = bundle.tolerances?.sideClearanceIn ?? 0.5;
   const topTol = bundle.tolerances?.topClearanceIn ?? 0.5;
 
+  const unitLabel = bundle.unitSystem === "cm" ? "centimetres (cm)" : "inches (in)";
   const measurements = missingKeys.map((key) => {
     const req = requiredMinimumFor(key, bundle);
-    const endpoints =
-      guidance?.primaryField === key && guidance.endpoints
-        ? formatEndpoints(guidance.endpoints)
-        : fallbackEndpoints(key, req.minimumIn, bundle);
-    let measurementInstruction = "Enter the measured span in inches between the two named wall faces.";
-    if (key === "doorWidthIn") measurementInstruction = "Measure the clear opening between the open doorjambs (exclude hinges, panic bars, and door-leaf thickness).";
-    if (key === "doorHeightIn") measurementInstruction = "Measure from the finished floor to the lowest doorway header or closer arm.";
-    if (key === "approachWidthIn") measurementInstruction = "Measure the narrowest clear width of the approach / service corridor (W1) between its two wall faces.";
-    if (key === "afterWidthIn") measurementInstruction = "Measure the narrowest clear width of the turning corridor (W2) between the inner corner wall (x = 0) and the opposite Leg-2 wall face.";
-    if (key === "ceilingHeightIn") measurementInstruction = "Measure the lowest ceiling or obstruction above the corridor floor.";
+    const endpoints = humanPhysicalEndpoints(key) || fallbackEndpoints(key, req.minimumIn, bundle);
+    let measurementInstruction = `Enter the measured span in ${unitLabel} between the two named wall faces.`;
+    if (key === "doorWidthIn") measurementInstruction = `Measure the clear opening in ${unitLabel} between the open doorjambs (exclude hinges, panic bars, and door-leaf thickness).`;
+    if (key === "doorHeightIn") measurementInstruction = `Measure in ${unitLabel} from the finished floor to the lowest doorway header or closer arm.`;
+    if (key === "approachWidthIn") measurementInstruction = `Measure the narrowest clear wall-to-wall width in ${unitLabel} across the hallway before the turn (W1), including rails or trim.`;
+    if (key === "afterWidthIn") measurementInstruction = `Measure the narrowest clear wall-to-wall width in ${unitLabel} across the hallway after the turn (W2), from Endpoint A (the inside corner wall edge of the turn) straight across to Endpoint B (the opposite outer wall face).`;
+    if (key === "ceilingHeightIn") measurementInstruction = `Measure in ${unitLabel} to the lowest ceiling or overhead obstruction above the floor.`;
     return {
       key,
       label: FIELD_LABELS[key] || key,

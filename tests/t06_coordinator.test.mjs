@@ -206,7 +206,7 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
     assert.equal(landing.w1, "");
     assert.equal(landing.w2, "");
 
-    // 2. Enter custom case in centimetres, leave Hallway after the turn blank
+    // 2. Enter custom case in centimetres, verify #venue-select remains visible, leave Hallway after the turn blank
     const cmMissingState = await evalJS(`(() => {
       document.getElementById('btn-case-custom').click();
       document.getElementById('btn-unit-cm').click();
@@ -224,7 +224,9 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
       setInp('inp-w1', 118);
 
       const h2Field = document.querySelector('.measure-field[data-span="afterWidthIn"]');
+      const venueBox = document.getElementById('venue-select');
       return {
+        venueVisibleWithCustomCase: Boolean(venueBox && venueBox.offsetParent !== null),
         svgText: document.getElementById('blueprint-svg').textContent,
         h2Highlight: h2Field?.classList.contains('is-controlling'),
         guidanceHeadline: document.getElementById('measure-headline')?.textContent,
@@ -233,6 +235,7 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
         w2RawVal: document.getElementById('inp-w2').value,
       };
     })()`);
+    assert.equal(cmMissingState.venueVisibleWithCustomCase, true, "Venue selector must remain visible when using custom case");
     assert.equal(cmMissingState.doorBadge, "DEMONSTRATED");
     assert.equal(cmMissingState.h2Highlight, true, "Missing H2 field must be highlighted");
     assert.match(cmMissingState.svgText, /\[H2\] Hallway after turn: UNKNOWN/);
@@ -366,7 +369,12 @@ test("T06 Browser E2E: custom cm flow, unit toggle, example replay copy, isolati
     })()`);
     assert.match(reqAndSave.reqText, /PIVOTPROOF — VENUE MEASUREMENT REQUEST/);
     assert.match(reqAndSave.reqText, /Custom Booth Crate/);
+    assert.match(reqAndSave.reqText, /130 cm × 99 cm × 61 cm/);
     assert.match(reqAndSave.reqText, /Post-doorway \/ turning corridor width \(W2\)/);
+    assert.match(reqAndSave.reqText, /Units to use: centimetres \(cm\)/);
+    assert.match(reqAndSave.reqText, /Opposite outer wall face straight across the hallway after the turn/);
+    assert.doesNotMatch(reqAndSave.reqText, /Required clearance target R/);
+    assert.match(reqAndSave.reqText, /measured span\(s\) in centimetres \(cm\)/);
     assert.ok(reqAndSave.copyStatus.length > 0, "Copy feedback status should populate");
     assert.match(reqAndSave.saveStatus, /Saved at|Autosaving/i);
 
