@@ -972,15 +972,38 @@ export class RoutePlannerApp {
 
       if (venue) {
         const data = venue.data || {};
-        const network = data.publisherNetwork || data.publisher || "venue_adapter";
+        const consented = Boolean(venue.consented);
+        const selectedVenue = RoutePlannerApp.getSelectedVenue();
+        const currentNetwork = s.peerStatus.venueNetwork || selectedVenue.network;
+        const currentUrl = s.peerStatus.venueUrl || selectedVenue.url || DEPLOYMENT_CONFIG.venueNetworkUrl;
+        // A declined or unreachable peer often returns no publisher metadata. Keep the
+        // venue the visitor selected instead of falling back to the default adapter.
+        const declaredNetwork = consented ? data.publisherNetwork || data.publisher : null;
+        const network = declaredNetwork || currentNetwork;
         const knownVenue = (DEPLOYMENT_CONFIG.additionalVenues || []).find((v) => v.network === network);
-        const venueUrl = data.networkUrl || knownVenue?.url || DEPLOYMENT_CONFIG.venueNetworkUrl;
+        const venueUrl = (consented && data.networkUrl) || knownVenue?.url || currentUrl;
         const v = data.venue;
-        const venueName = v?.name || knownVenue?.label || "Receiving Venue";
-        const historical = data.historical === true || data.recordType === "historical";
-        const recordType = data.recordType || (historical ? "historical" : "current");
-        const recordLabel = data.historicalLabel || (historical ? "HISTORICAL record" : "CURRENT record");
-        const adapterNote = data.adapterNotice || "Team-operated venue adapter";
+        const venueName =
+          (consented && v?.name) || knownVenue?.label || s.peerStatus.venueName || selectedVenue.label || "Receiving Venue";
+        const historical = consented
+          ? data.historical === true || data.recordType === "historical"
+          : Boolean(s.peerStatus.venueHistorical);
+        const priorRecordType =
+          s.peerStatus.venueRecordType && s.peerStatus.venueRecordType !== "unknown"
+            ? s.peerStatus.venueRecordType
+            : null;
+        const priorRecordLabel =
+          s.peerStatus.venueRecordLabel && s.peerStatus.venueRecordLabel !== "Not fetched"
+            ? s.peerStatus.venueRecordLabel
+            : null;
+        const recordType =
+          (consented && data.recordType) || priorRecordType || (historical ? "historical" : "current");
+        const recordLabel =
+          (consented && data.historicalLabel) ||
+          priorRecordLabel ||
+          (historical ? "HISTORICAL record" : "CURRENT record");
+        const adapterNote =
+          (consented && data.adapterNotice) || s.peerStatus.venueAdapterNotice || "Team-operated venue adapter";
         const previousVenueKey = s.peerStatus.venueNetwork
           ? venueIdentityKey(s.peerStatus.venueNetwork, s.peerStatus.venueUrl)
           : null;

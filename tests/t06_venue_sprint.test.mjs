@@ -39,6 +39,21 @@ async function withTempDir(fn) {
   }
 }
 
+function harborVenueFacts() {
+  return {
+    publisherNetwork: "harbor_venue_adapter",
+    networkUrl: "http://localhost:8085/harbor_venue_adapter",
+    recordType: "synthetic-template-example",
+    historical: false,
+    adapterNotice: "Team-operated synthetic template example; not a real venue record.",
+    venue: {
+      name: "Harbor Expo Center Venue Adapter (Synthetic Template Example)",
+      doorway: { widthIn: 100, heightIn: 86 },
+      corridor: { approachWidthIn: 50, afterWidthIn: 52, ceilingHeightIn: null },
+    },
+  };
+}
+
 function scaffold(outDir, network, extra = []) {
   const output = execFileSync(
     process.execPath,
@@ -256,6 +271,52 @@ test("T06 switching venue identity clears the previous venue's measured width an
   const request = buildMeasurementRequest(RoutePlannerApp.getEvaluationBundle());
   assert.ok(request.measurements.some((m) => m.key === "approachWidthIn"));
   assert.ok(request.measurements.some((m) => m.key === "afterWidthIn"));
+});
+
+test("T06 declining Harbor consent keeps it selected and a retry applies its facts", () => {
+  RoutePlannerApp.page.resetState();
+  const selected = RoutePlannerApp.page.applyPeerFacts({
+    venue: { consented: true, data: harborVenueFacts() },
+  });
+  assert.equal(selected.venueSelection, "harbor_venue_adapter");
+  assert.equal(selected.peerStatus.venueUrl, "http://localhost:8085/harbor_venue_adapter");
+  assert.match(selected.peerStatus.venueName, /Harbor/);
+
+  const declined = RoutePlannerApp.page.applyPeerFacts({
+    venue: { consented: false, declined: true },
+  });
+  assert.equal(declined.venueSelection, "harbor_venue_adapter", "declining must not fall back to ACC");
+  assert.equal(declined.peerStatus.venueNetwork, "harbor_venue_adapter");
+  assert.equal(declined.peerStatus.venueUrl, "http://localhost:8085/harbor_venue_adapter");
+  assert.match(declined.peerStatus.venueName, /Harbor/);
+  assert.equal(declined.peerStatus.venueMode, "cognizant-peer-declined");
+  assert.equal(declined.peerStatus.venueConsented, false);
+  assert.match(declined.provenance.doorway, /UNRESOLVED/);
+
+  const retried = RoutePlannerApp.page.applyPeerFacts({
+    venue: { consented: true, data: harborVenueFacts() },
+  });
+  assert.equal(retried.venueSelection, "harbor_venue_adapter");
+  assert.equal(retried.peerStatus.venueMode, "cognizant-peer-verified");
+  assert.equal(retried.doorway.widthIn, 100);
+  assert.equal(retried.doorway.heightIn, 86);
+  assert.equal(retried.corridor.approachWidthIn, 50);
+  assert.equal(retried.corridor.afterWidthIn, 52);
+});
+
+test("T06 an unavailable Harbor peer keeps it selected", () => {
+  RoutePlannerApp.page.resetState();
+  RoutePlannerApp.page.applyPeerFacts({ venue: { consented: true, data: harborVenueFacts() } });
+  const unavailable = RoutePlannerApp.page.applyPeerFacts({
+    venue: { consented: false, declined: false, error: "Harbor venue peer network was unavailable." },
+  });
+  assert.equal(unavailable.venueSelection, "harbor_venue_adapter");
+  assert.equal(unavailable.peerStatus.venueNetwork, "harbor_venue_adapter");
+  assert.equal(unavailable.peerStatus.venueUrl, "http://localhost:8085/harbor_venue_adapter");
+  assert.match(unavailable.peerStatus.venueName, /Harbor/);
+  assert.equal(unavailable.peerStatus.venueMode, "cognizant-peer-unavailable");
+  assert.equal(unavailable.peerStatus.venueConsented, false);
+  assert.match(unavailable.peerStatus.venueError, /unavailable/);
 });
 
 test("T06 restoring a session then refreshing only the venue keeps the supplier unverified", () => {
