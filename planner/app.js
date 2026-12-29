@@ -1195,8 +1195,8 @@ class PlannerUI {
           value: formatInches(bundle.corridor.approachWidthIn),
           source:
             bundle.corridor.approachWidthIn == null
-              ? "Missing from Historical 2023 Venue Manual"
-              : "Tabletop / Coordinator Measurement",
+              ? "Missing from selected venue record"
+              : bundle.observationMeta?.approachWidthIn?.sourceLabel || "Coordinator Observation",
           detail: bundle.provenance.approachWidthIn,
         },
         {

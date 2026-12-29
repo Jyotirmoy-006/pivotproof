@@ -1020,15 +1020,26 @@ export class RoutePlannerApp {
           // Preserve missing corridor dimensions if the venue does not publish them.
           const corridor = v?.corridor || data.corridor;
           if (corridor && s.scenarioMode === "real-records") {
+            const venueSource = `${network} (${venueName}; ${recordLabel})`;
             s.corridor.approachWidthIn = corridor.approachWidthIn ?? null;
             s.corridor.afterWidthIn = corridor.afterWidthIn ?? null;
             s.corridor.ceilingHeightIn = corridor.ceilingHeightIn ?? null;
-            if (s.corridor.approachWidthIn == null) {
-              s.provenance.approachWidthIn = `Not published by ${network} (Missing in ${recordLabel})`;
-            }
-            if (s.corridor.afterWidthIn == null) {
-              s.provenance.afterWidthIn = `Not published by ${network} (Missing in ${recordLabel})`;
-            }
+            s.observationMeta.approachWidthIn =
+              s.corridor.approachWidthIn == null
+                ? null
+                : { sourceKind: "cognizant-peer", sourceLabel: venueSource, uncertaintyIn: 0, rawInputLabel: null };
+            s.observationMeta.afterWidthIn =
+              s.corridor.afterWidthIn == null
+                ? null
+                : { sourceKind: "cognizant-peer", sourceLabel: venueSource, uncertaintyIn: 0, rawInputLabel: null };
+            s.provenance.approachWidthIn =
+              s.corridor.approachWidthIn == null
+                ? `Not published by ${network} (Missing in ${recordLabel})`
+                : `Consented peer fetch from ${venueSource}: ${formatInches(s.corridor.approachWidthIn)} at ${now}`;
+            s.provenance.afterWidthIn =
+              s.corridor.afterWidthIn == null
+                ? `Not published by ${network} (Missing in ${recordLabel})`
+                : `Consented peer fetch from ${venueSource}: ${formatInches(s.corridor.afterWidthIn)} at ${now}`;
           } else if (venueChanged) {
             s.provenance.approachWidthIn = `No corridor width published by ${network} (${venueName}).`;
             s.provenance.afterWidthIn = `No corridor width published by ${network} (${venueName}).`;

@@ -13,6 +13,7 @@ import {
   sessionNeedsPeerReverification,
 } from "../planner/session.js";
 import { RoutePlannerApp } from "../planner/state.js";
+import { startLocalRouter } from "../router/local-router.mjs";
 import { applyDeployment } from "../scripts/apply_deployment.mjs";
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -446,6 +447,22 @@ test("T06 a second venue can be added to deployment-config and queried by route_
     assert.equal(venueState.corridor.afterWidthIn, null);
     assert.match(venueState.provenance.afterWidthIn, new RegExp(`Not published by ${network}`));
 
+    deployedPlanner.RoutePlannerApp.page.applyPeerFacts({
+      venue: {
+        consented: true,
+        data: {
+          ...venueFacts,
+          venue: { ...venueFacts.venue, corridor: { approachWidthIn: 50, afterWidthIn: 52, ceilingHeightIn: null } },
+        },
+      },
+    });
+    const measuredVenueState = deployedPlanner.RoutePlannerApp.page.getState();
+    assert.equal(measuredVenueState.corridor.approachWidthIn, 50);
+    assert.equal(measuredVenueState.corridor.afterWidthIn, 52);
+    assert.match(measuredVenueState.provenance.approachWidthIn, /Consented peer fetch/);
+    assert.match(measuredVenueState.observationMeta.approachWidthIn.sourceLabel, new RegExp(network));
+    assert.match(measuredVenueState.observationMeta.afterWidthIn.sourceLabel, new RegExp(network));
+
     deployedPlanner.RoutePlannerApp.page.updateMeasurement({ approachWidthIn: 47.25 });
     const switchedBack = deployedPlanner.RoutePlannerApp.page.selectVenue("acc_venue_adapter");
     assert.equal(switchedBack.ok, true);
@@ -508,3 +525,81 @@ test("T06 a second venue can be added to deployment-config and queried by route_
     assert.equal(executed[0].result.venue.doorway.widthIn, 108);
   });
 });
+
+test("T06 deterministic router calls the selected additional venue and preserves its corridor facts", async () => {
+  const server = await startLocalRouter(0, {
+    host: "127.0.0.1",
+    configPath: path.join(REPO_ROOT, "deployment-config.json"),
+  });
+  const port = server.address().port;
+  const tool = (name) => ({ type: "function", function: { name, parameters: { type: "object", properties: {} } } });
+  const tools = [
+    "website_get_route_state",
+    "website_apply_peer_facts",
+    "orbus_case_adapter",
+    "acc_venue_adapter",
+    "harbor_venue_adapter",
+  ].map(tool);
+  const messages = [
+    { role: "system", content: "route_planner_assistant" },
+    { role: "user", content: "Fetch route facts for the selected venue." },
+    {
+      role: "tool",
+      name: "website_get_route_state",
+      content: JSON.stringify({
+        result: { venueSelection: "harbor_venue_adapter", supplierPeer: { mode: "default-orbus" } },
+      }),
+    },
+    {
+      role: "tool",
+      name: "orbus_case_adapter",
+      content: JSON.stringify({
+        publisher: "orbus_case_adapter",
+        cases: [{ id: "ocf", name: "Orbus OCF", lengthIn: 51, widthIn: 39, heightIn: 24 }],
+      }),
+    },
+  ];
+  const complete = async () => {
+    const res = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "pivotproof/deterministic-route-router-v1", stream: false, messages, tools }),
+    });
+    return res.json();
+  };
+
+  try {
+    const venueDecision = await complete();
+    assert.equal(venueDecision.choices[0].message.tool_calls[0].function.name, "harbor_venue_adapter");
+
+    messages.push({
+      role: "tool",
+      name: "harbor_venue_adapter",
+      content: JSON.stringify({
+        publisherNetwork: "harbor_venue_adapter",
+        recordType: "synthetic-template-example",
+        historical: false,
+        historicalLabel: "SYNTHETIC TEMPLATE EXAMPLE",
+        adapterNotice: "Team-operated synthetic test adapter.",
+        venue: {
+          name: "T06 Harbor Venue",
+          doorway: { widthIn: 100, heightIn: 86 },
+          corridor: { approachWidthIn: 50, afterWidthIn: 52, ceilingHeightIn: null },
+        },
+        sources: [],
+        missingDimensions: [],
+        nonClaims: [],
+      }),
+    });
+    const applyDecision = await complete();
+    const applyCall = applyDecision.choices[0].message.tool_calls[0];
+    assert.equal(applyCall.function.name, "website_apply_peer_facts");
+    const applyArgs = JSON.parse(applyCall.function.arguments);
+    assert.equal(applyArgs.venue.data.publisherNetwork, "harbor_venue_adapter");
+    assert.equal(applyArgs.venue.data.venue.corridor.approachWidthIn, 50);
+    assert.equal(applyArgs.venue.data.venue.corridor.afterWidthIn, 52);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
