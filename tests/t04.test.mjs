@@ -11,7 +11,7 @@ import { RoutePlannerApp } from "../planner/state.js";
 
 const ORBUS = { lengthIn: 51, widthIn: 39, heightIn: 24 };
 
-test("T04 Borderline reproduction (Orbus W1=46\", W2=47.02\" +-0.29\"): decision must be 'Remeasure this span' while keeping midpoint path & 46.93 vs 46.94 distinct", () => {
+test("T04 Borderline reproduction (Orbus W1=46\", W2=47.02\" +-0.29\"): decision must be 'Measure this width again' while keeping midpoint path & 46.93 vs 46.94 distinct", () => {
   RoutePlannerApp.page.loadPreset("tabletop-one-unknown"); // W1=46, W2=null
   const st = RoutePlannerApp.page.updateMeasurement({
     afterWidthIn: 47.02,
@@ -22,7 +22,7 @@ test("T04 Borderline reproduction (Orbus W1=46\", W2=47.02\" +-0.29\"): decision
 
   const d = st.decision;
   assert.equal(d.code, "REMEASURE");
-  assert.equal(d.headline, "Remeasure this span");
+  assert.equal(d.headline, "Measure this width again");
   assert.equal(d.interval.w2Lo, 46.73);
   assert.equal(d.interval.w2Mid, 47.02);
   assert.equal(d.interval.w2Hi, 47.31);
@@ -57,7 +57,7 @@ test("T04.1 Lower-bound regression (W1=46\", W2=47.00\" +-0.064\"): lower 46.936
   });
   const d = st.decision;
   assert.equal(d.code, "REMEASURE");
-  assert.equal(d.headline, "Remeasure this span");
+  assert.equal(d.headline, "Measure this width again");
   assert.ok(Math.abs(d.interval.w2Lo - 46.936) < 1e-9);
   assert.equal(d.interval.loOutcome, OUTCOME.UNRESOLVED);
   assert.equal(d.midpointOutcome, OUTCOME.DEMONSTRATED);
@@ -85,7 +85,7 @@ test("T04.1 Upper-bound obstruction protection (W1=46\", W2=46.87\" +-0.064\"): 
   });
   const d = st.decision;
   assert.equal(d.code, "REMEASURE");
-  assert.equal(d.headline, "Remeasure this span");
+  assert.equal(d.headline, "Measure this width again");
   assert.ok(Math.abs(d.interval.w2Hi - 46.934) < 1e-9);
   assert.equal(d.interval.loOutcome, OUTCOME.OBSTRUCTION_PROVED);
   assert.equal(d.interval.hiOutcome, OUTCOME.UNRESOLVED);
@@ -100,7 +100,7 @@ test("T04.1 Upper-bound obstruction protection (W1=46\", W2=46.87\" +-0.064\"): 
     uncertaintyIn: 0.064,
   });
   assert.equal(stMidUnres.decision.code, "REMEASURE");
-  assert.equal(stMidUnres.decision.headline, "Remeasure this span");
+  assert.equal(stMidUnres.decision.headline, "Measure this width again");
   assert.equal(stMidUnres.decision.interval.loOutcome, OUTCOME.OBSTRUCTION_PROVED);
   assert.equal(stMidUnres.decision.midpointOutcome, OUTCOME.UNRESOLVED);
   assert.equal(stMidUnres.decision.interval.hiOutcome, OUTCOME.DEMONSTRATED);
@@ -128,14 +128,14 @@ test("T04 Five coordinator decision states & uncertainty provenance labels", () 
   assert.equal(st.decision.interval.hiOutcome, OUTCOME.OBSTRUCTION_PROVED);
   assert.equal(st.decision.replayAvailable, false);
 
-  // 3. Interval crossing boundary (47.02 +- 0.29) -> Remeasure this span, replay enabled
+  // 3. Interval crossing boundary (47.02 +- 0.29) -> Measure this width again, replay enabled
   st = RoutePlannerApp.page.updateMeasurement({
     afterWidthIn: 47.02,
     sourceKind: "ar-tabletop-pick",
     uncertaintyIn: 0.29,
   });
   assert.equal(st.decision.code, "REMEASURE");
-  assert.equal(st.decision.headline, "Remeasure this span");
+  assert.equal(st.decision.headline, "Measure this width again");
   assert.equal(st.decision.replayAvailable, true);
 
   // 4. Interval clearly above boundary (50.28 +- 0.29 -> [49.99, 50.57]) -> Demonstrated across interval

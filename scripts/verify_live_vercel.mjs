@@ -5,7 +5,7 @@
  *   1. Visitor consent + live router + cross-origin Orbus & ACC peer execution
  *   2. Denied consent -> verifies stale supplier/venue data is purged
  *   3. Unfamiliar 3rd supplier on live Vercel origin (pelican_crate_hub -> pelican-0550)
- *   4. Re-consented Orbus/ACC -> Tabletop -> Sample 1 ("Remeasure this span") +
+ *   4. Re-consented Orbus/ACC -> Tabletop -> Sample 1 ("Measure this width again") +
  *      Sample 2 finer ruler refinement (3.92 in @ 1:12 = 47.04") + path replay
  *   5. Captures submission screenshots if --screenshots-dir is supplied.
  */
@@ -172,7 +172,7 @@ async function main() {
     await handleNextConsent("Allow");
     await waitForTurnDone();
 
-    // Scroll top for clean screenshot 1 at "Remeasure this span"
+    // Scroll top for clean screenshot 1 at "Measure this width again"
     const r1 = await evalJS(`(() => {
       document.getElementById('btn-mode-tabletop').click();
       document.getElementById('btn-open-example-ar').click();
@@ -189,7 +189,7 @@ async function main() {
         poseReadout: document.getElementById('pose-readout').textContent,
       };
     })()`);
-    assert.equal(r1.headline, "Remeasure this span");
+    assert.equal(r1.headline, "Measure this width again");
     assert.equal(r1.replayAvailable, true);
     await timers.setTimeout(250);
 

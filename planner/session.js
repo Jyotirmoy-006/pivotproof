@@ -52,8 +52,13 @@ export function buildSessionSnapshot(state, { savedAt = new Date().toISOString()
   const snapshot = {
     schema: SESSION_SCHEMA,
     savedAt,
+    workflowMode: state.workflowMode || "custom",
     scenarioMode: state.scenarioMode,
     scenarioLabel: state.scenarioLabel,
+    unitSystem: state.unitSystem || "in",
+    caseSourceMode: state.caseSourceMode || "supplier",
+    customCase: state.customCase,
+    rawInputs: state.rawInputs,
     venueSelection: state.venueSelection,
     activeCaseId: state.activeCaseId,
     cases: state.cases,
@@ -101,7 +106,18 @@ export function parseSessionPayload(payload) {
     return { ok: false, errors: [`Unsupported session schema '${raw.schema ?? "(missing)"}'. Expected '${SESSION_SCHEMA}'.`] };
   }
   const errors = [];
-  if (!["real-records", "tabletop"].includes(raw.scenarioMode)) errors.push("scenarioMode must be 'real-records' or 'tabletop'.");
+  if (!["custom-delivery", "real-records", "tabletop"].includes(raw.scenarioMode)) {
+    errors.push("scenarioMode must be 'custom-delivery', 'real-records', or 'tabletop'.");
+  }
+  if (raw.workflowMode != null && !["custom", "example"].includes(raw.workflowMode)) {
+    errors.push("workflowMode must be 'custom' or 'example'.");
+  }
+  if (raw.unitSystem != null && !["in", "cm"].includes(raw.unitSystem)) {
+    errors.push("unitSystem must be 'in' or 'cm'.");
+  }
+  if (raw.caseSourceMode != null && !["supplier", "custom"].includes(raw.caseSourceMode)) {
+    errors.push("caseSourceMode must be 'supplier' or 'custom'.");
+  }
   if (!["flat-casters", "upright-edge"].includes(raw.orientation)) errors.push("orientation must be 'flat-casters' or 'upright-edge'.");
   if (!raw.corridor || typeof raw.corridor !== "object") errors.push("corridor must be an object.");
   if (!raw.doorway || typeof raw.doorway !== "object") errors.push("doorway must be an object.");
