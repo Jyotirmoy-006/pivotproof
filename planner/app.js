@@ -1,4 +1,12 @@
-import { evaluateRoute, formatBoundInches, formatInches, OUTCOME } from "./geometry.js";
+import {
+  cmToInches,
+  evaluateRoute,
+  formatBoundInches,
+  formatInches,
+  formatLengthInUnit,
+  inchesToCm,
+  OUTCOME,
+} from "./geometry.js";
 import {
   applyHomography,
   computeHomography,
@@ -15,6 +23,15 @@ import { RoutePlannerApp } from "./state.js";
 import { AssistantMount } from "./site.js";
 import { renderBlueprintSvg, Tabletop3DViewer } from "./viewer.js";
 
+function formatInputValue(inVal, rawObj, unitSystem) {
+  if (inVal == null || Number.isNaN(inVal)) return "";
+  if (rawObj && rawObj.unit === unitSystem && rawObj.num != null) {
+    return String(rawObj.num);
+  }
+  const conv = unitSystem === "cm" ? inchesToCm(inVal) : Number(inVal);
+  return String(Number(conv.toFixed(4)));
+}
+
 class PlannerUI {
   constructor() {
     this.viewMode = "2d"; // "2d" | "3d" | "ar"
@@ -29,6 +46,7 @@ class PlannerUI {
     this.scaleRatio = 12;
     this.lastVerifiedRuler = null;
     this.comparisonReadings = { ar: null, ruler: null };
+    this.focusedSpan = null;
   }
 
   init() {
@@ -98,15 +116,93 @@ class PlannerUI {
   }
 
   bindControls() {
-    // Scenario mode buttons
+    // Top-level Start Screen actions: Check my delivery vs Try an example
+    document.getElementById("btn-start-delivery")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      this.stopArCamera();
+      RoutePlannerApp.page.startMyDelivery();
+    });
+    document.getElementById("btn-start-example")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.startExample("real-records");
+    });
+
+    // Clear user route inputs back to blank
+    document.getElementById("btn-clear-my-route")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.startMyDelivery({ fresh: true });
+    });
+
+    // Unit toggle (in / cm) — lossless display switching
+    document.getElementById("btn-unit-in")?.addEventListener("click", () => {
+      RoutePlannerApp.page.setUnitSystem("in");
+    });
+    document.getElementById("btn-unit-cm")?.addEventListener("click", () => {
+      RoutePlannerApp.page.setUnitSystem("cm");
+    });
+
+    // Case source toggle (Supplier catalog vs Custom rigid case)
+    document.getElementById("btn-case-supplier")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.setCaseSourceMode("supplier");
+    });
+    document.getElementById("btn-case-custom")?.addEventListener("click", () => {
+      this.stopReplay();
+      this.replayProgress = 0;
+      RoutePlannerApp.page.setCaseSourceMode("custom");
+    });
+
+    // Custom rigid case inputs (user-provided, unit-aware, blank preserved as null)
+    document.getElementById("inp-case-name")?.addEventListener("change", (e) => {
+      RoutePlannerApp.page.updateCustomCase({ name: e.target.value });
+    });
+    for (const [inpId, clrId, propKey] of [
+      ["inp-case-length", "clr-case-length", "length"],
+      ["inp-case-width", "clr-case-width", "width"],
+      ["inp-case-height", "clr-case-height", "height"],
+    ]) {
+      const inp = document.getElementById(inpId);
+      const clr = document.getElementById(clrId);
+      inp?.addEventListener("change", () => {
+        this.stopReplay();
+        this.replayProgress = 0;
+        const val = inp.value.trim() === "" ? null : Number(inp.value);
+        RoutePlannerApp.page.updateCustomCase({
+          [propKey]: val,
+          unit: RoutePlannerApp.state.unitSystem,
+        });
+      });
+      clr?.addEventListener("click", () => {
+        this.stopReplay();
+        this.replayProgress = 0;
+        RoutePlannerApp.page.updateCustomCase({ [propKey]: null });
+      });
+    }
+
+    // Jump link into External Supplier Publisher under Technical details
+    document.getElementById("btn-jump-ext-supplier")?.addEventListener("click", () => {
+      const det = document.getElementById("technical-details");
+      if (det) det.open = true;
+      const ext = document.getElementById("external-supplier-url");
+      if (ext) {
+        ext.scrollIntoView({ behavior: "smooth", block: "center" });
+        ext.focus();
+      }
+    });
+
+    // Example Scenario sub-mode buttons
     document.getElementById("btn-mode-real")?.addEventListener("click", () => {
       this.stopReplay();
       this.comparisonReadings = { ar: null, ruler: null };
-      RoutePlannerApp.page.setScenarioMode("real-records");
+      RoutePlannerApp.page.startExample("real-records");
     });
     document.getElementById("btn-mode-tabletop")?.addEventListener("click", () => {
       this.stopReplay();
-      RoutePlannerApp.page.setScenarioMode("tabletop");
+      RoutePlannerApp.page.startExample("tabletop");
     });
 
     // Quick verify peers button via Cognizant protocol
@@ -180,45 +276,72 @@ class PlannerUI {
       RoutePlannerApp.page.setTolerances({ topClearanceIn: Number(e.target.value) });
     });
 
-    // Measurement inputs — update ONLY the field edited, preserving other unknowns!
-    const bindMeasureField = (inputId, clearBtnId, fieldKey) => {
+    // Measurement inputs — update ONLY the field edited in the active unit, preserving other unknowns!
+    const bindMeasureField = (inputId, clearBtnId, inFieldKey, dispFieldKey) => {
       const inp = document.getElementById(inputId);
       const clr = document.getElementById(clearBtnId);
+      inp?.addEventListener("focus", () => {
+        this.focusedSpan = inFieldKey;
+        this.renderDiagramOnly();
+      });
+      inp?.addEventListener("blur", () => {
+        if (this.focusedSpan === inFieldKey) {
+          this.focusedSpan = null;
+          this.renderDiagramOnly();
+        }
+      });
       inp?.addEventListener("change", () => {
         this.stopReplay();
         this.replayProgress = 0;
+        const unit = RoutePlannerApp.state.unitSystem || "in";
         const val = inp.value.trim() === "" ? null : Number(inp.value);
+        const label =
+          RoutePlannerApp.state.workflowMode === "custom"
+            ? `User-provided measurement (${unit})`
+            : `Manual ${unit} input (physical uncertainty unspecified)`;
         RoutePlannerApp.page.updateMeasurement({
-          [fieldKey]: val,
-          sourceKind: "coordinator-manual-in",
-          sourceLabel: "Manual modeled-inch entry (physical uncertainty unspecified)",
+          [dispFieldKey]: val,
+          unit,
+          sourceKind: unit === "cm" ? "coordinator-manual-cm" : "coordinator-manual-in",
+          sourceLabel: label,
           uncertaintyIn: null,
         });
       });
       clr?.addEventListener("click", () => {
         this.stopReplay();
         this.replayProgress = 0;
-        RoutePlannerApp.page.updateMeasurement({ [fieldKey]: null });
+        RoutePlannerApp.page.updateMeasurement({ [inFieldKey]: null });
       });
     };
-    bindMeasureField("inp-w1", "clr-w1", "approachWidthIn");
-    bindMeasureField("inp-w2", "clr-w2", "afterWidthIn");
-    bindMeasureField("inp-door-w", "clr-door-w", "doorWidthIn");
-    bindMeasureField("inp-door-h", "clr-door-h", "doorHeightIn");
+    bindMeasureField("inp-w1", "clr-w1", "approachWidthIn", "approachWidth");
+    bindMeasureField("inp-w2", "clr-w2", "afterWidthIn", "afterWidth");
+    bindMeasureField("inp-door-w", "clr-door-w", "doorWidthIn", "doorWidth");
+    bindMeasureField("inp-door-h", "clr-door-h", "doorHeightIn", "doorHeight");
 
-    // Quick "Apply Controlling Measurement" action inside "Show me what to measure" card
+    // Quick "Apply Controlling Measurement" action inside "What to Measure Next" card
     document.getElementById("btn-apply-guided")?.addEventListener("click", () => {
       const inp = document.getElementById("guided-input");
       const val = inp?.value;
       const field = this.latestBundle?.evaluation?.measurementGuidance?.primaryField;
       if (!field || val === undefined || val === "") return;
+      const dispMap = {
+        approachWidthIn: "approachWidth",
+        afterWidthIn: "afterWidth",
+        doorWidthIn: "doorWidth",
+        doorHeightIn: "doorHeight",
+      };
+      const unit = RoutePlannerApp.state.unitSystem || "in";
       this.stopReplay();
       this.replayProgress = 0;
       if (inp) inp.value = "";
       RoutePlannerApp.page.updateMeasurement({
-        [field]: Number(val),
-        sourceKind: "coordinator-manual-in",
-        sourceLabel: "Manual modeled-inch entry (physical uncertainty unspecified)",
+        [dispMap[field] || field]: Number(val),
+        unit,
+        sourceKind: unit === "cm" ? "coordinator-manual-cm" : "coordinator-manual-in",
+        sourceLabel:
+          RoutePlannerApp.state.workflowMode === "custom"
+            ? `User-provided measurement (${unit})`
+            : `Manual ${unit} input (physical uncertainty unspecified)`,
         uncertaintyIn: null,
       });
     });
@@ -691,38 +814,42 @@ class PlannerUI {
 
     const cmpEl = document.getElementById("example-wall-comparison");
     if (cmpEl) {
-      if (meta?.sourceKind === "ar-tabletop-pick" && bundle.decision?.interval) {
-        this.comparisonReadings.ar = {
-          mid: w2,
-          lo: bundle.decision.interval.w2Lo,
-          hi: bundle.decision.interval.w2Hi,
-          headline: bundle.decision.headline,
-        };
-      } else if (meta?.sourceKind === "tabletop-ruler" && bundle.decision?.interval) {
-        this.comparisonReadings.ruler = {
-          mid: w2,
-          lo: bundle.decision.interval.w2Lo,
-          hi: bundle.decision.interval.w2Hi,
-          headline: bundle.decision.headline,
-        };
-      }
-      if (this.comparisonReadings.ar && this.comparisonReadings.ruler) {
-        const a = this.comparisonReadings.ar;
-        const r = this.comparisonReadings.ruler;
-        const contained = r.lo >= a.lo && r.hi <= a.hi;
-        cmpEl.textContent =
-          `Fixed-wall comparison (same 47.04" synthetic wall): Reading 1 AR Pick = ${a.mid.toFixed(2)}" [${formatBoundInches(a.lo, "down")} .. ${formatBoundInches(a.hi, "up")}] -> "${a.headline}"; ` +
-          `Reading 2 Ruler = ${r.mid.toFixed(2)}" [${formatBoundInches(r.lo, "down")} .. ${formatBoundInches(r.hi, "up")}] -> "${r.headline}" ` +
-          `(${contained ? "Reading 2 interval is contained within Reading 1 interval" : "Compare both intervals"}).`;
-        cmpEl.hidden = false;
-      } else {
+      if (bundle.workflowMode !== "example") {
         cmpEl.hidden = true;
+      } else {
+        if (meta?.sourceKind === "ar-tabletop-pick" && bundle.decision?.interval) {
+          this.comparisonReadings.ar = {
+            mid: w2,
+            lo: bundle.decision.interval.w2Lo,
+            hi: bundle.decision.interval.w2Hi,
+            headline: bundle.decision.headline,
+          };
+        } else if (meta?.sourceKind === "tabletop-ruler" && bundle.decision?.interval) {
+          this.comparisonReadings.ruler = {
+            mid: w2,
+            lo: bundle.decision.interval.w2Lo,
+            hi: bundle.decision.interval.w2Hi,
+            headline: bundle.decision.headline,
+          };
+        }
+        if (this.comparisonReadings.ar && this.comparisonReadings.ruler) {
+          const a = this.comparisonReadings.ar;
+          const r = this.comparisonReadings.ruler;
+          const contained = r.lo >= a.lo && r.hi <= a.hi;
+          cmpEl.textContent =
+            `Fixed-wall comparison (same 47.04" synthetic wall): Reading 1 AR Pick = ${a.mid.toFixed(2)}" [${formatBoundInches(a.lo, "down")} .. ${formatBoundInches(a.hi, "up")}] -> "${a.headline}"; ` +
+            `Reading 2 Ruler = ${r.mid.toFixed(2)}" [${formatBoundInches(r.lo, "down")} .. ${formatBoundInches(r.hi, "up")}] -> "${r.headline}" ` +
+            `(${contained ? "Reading 2 interval is contained within Reading 1 interval" : "Compare both intervals"}).`;
+          cmpEl.hidden = false;
+        } else {
+          cmpEl.hidden = true;
+        }
       }
     }
 
     const exReadoutEl = document.getElementById("example-reading-readout");
     if (exReadoutEl) {
-      if (w2 != null && (meta?.sourceKind === "ar-tabletop-pick" || meta?.sourceKind === "tabletop-ruler")) {
+      if (bundle.workflowMode === "example" && w2 != null && (meta?.sourceKind === "ar-tabletop-pick" || meta?.sourceKind === "tabletop-ruler")) {
         const uncTxt = meta?.uncertaintyIn ? ` ±${Number(meta.uncertaintyIn.toFixed(4))}"` : "";
         const intTxt = bundle.decision?.interval
           ? ` [interval ${formatBoundInches(bundle.decision.interval.w2Lo, "down")} .. ${formatBoundInches(bundle.decision.interval.w2Hi, "up")}]`
@@ -904,6 +1031,14 @@ class PlannerUI {
     requestAnimationFrame(tick);
   }
 
+  getReplayIdleLabel(bundle = this.latestBundle) {
+    const code = bundle?.decision?.code;
+    if (code === "REMEASURE" || code === "FIT_UNSPECIFIED_UNCERTAINTY") {
+      return "Preview at estimated width";
+    }
+    return "Play Replay";
+  }
+
   toggleReplay() {
     if (this.isPlaying) {
       this.stopReplay();
@@ -935,7 +1070,7 @@ class PlannerUI {
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = null;
     const btn = document.getElementById("btn-play");
-    if (btn) btn.textContent = "Play Replay";
+    if (btn) btn.textContent = this.getReplayIdleLabel();
   }
 
   renderDiagramOnly() {
@@ -946,11 +1081,18 @@ class PlannerUI {
 
     let readout = "Static view";
     if (svg && (this.viewMode === "2d" || this.viewMode === "ar")) {
-      const res = renderBlueprintSvg(svg, this.latestBundle, this.replayProgress);
+      const res = renderBlueprintSvg(svg, this.latestBundle, this.replayProgress, this.focusedSpan);
       if (res?.activePose) {
         const deg = ((res.activePose.theta * 180) / Math.PI).toFixed(1);
-        const clr = res.liveClearance ? `${res.liveClearance.clearanceIn.toFixed(2)}"` : "n/a";
-        readout = `Pose: x=${res.activePose.x.toFixed(1)}", y=${res.activePose.y.toFixed(1)}", θ=${deg}° | Min wall clearance: ${clr}`;
+        const unit = this.latestBundle?.unitSystem || "in";
+        const clr = res.liveClearance
+          ? unit === "cm"
+            ? `${inchesToCm(res.liveClearance.clearanceIn).toFixed(2)} cm (${res.liveClearance.clearanceIn.toFixed(2)}")`
+            : `${res.liveClearance.clearanceIn.toFixed(2)}"`
+          : "n/a";
+        const xTxt = unit === "cm" ? `${inchesToCm(res.activePose.x).toFixed(1)} cm` : `${res.activePose.x.toFixed(1)}"`;
+        const yTxt = unit === "cm" ? `${inchesToCm(res.activePose.y).toFixed(1)} cm` : `${res.activePose.y.toFixed(1)}"`;
+        readout = `Pose: x=${xTxt}, y=${yTxt}, θ=${deg}° | Min wall clearance: ${clr}`;
       }
     }
     if (this.viewer3D && (this.viewMode === "3d" || this.viewMode === "ar")) {
@@ -972,20 +1114,77 @@ class PlannerUI {
   }
 
   render(bundle) {
-    // Mode pills
+    const unit = bundle.unitSystem || "in";
+    const isExample = bundle.workflowMode === "example";
+    const isCustomCase = bundle.caseSourceMode === "custom";
+
+    // Top-level Start Screen active buttons
+    const btnDelivery = document.getElementById("btn-start-delivery");
+    const btnExample = document.getElementById("btn-start-example");
+    if (btnDelivery) {
+      btnDelivery.classList.toggle("active", !isExample);
+      btnDelivery.setAttribute("aria-pressed", String(!isExample));
+    }
+    if (btnExample) {
+      btnExample.classList.toggle("active", isExample);
+      btnExample.setAttribute("aria-pressed", String(isExample));
+    }
+
+    const exBar = document.getElementById("example-controls-bar");
+    if (exBar) exBar.hidden = !isExample;
+    const clrRouteBtn = document.getElementById("btn-clear-my-route");
+    if (clrRouteBtn) clrRouteBtn.hidden = isExample;
+
+    // Unit toggle buttons & unit labels
+    const btnIn = document.getElementById("btn-unit-in");
+    const btnCm = document.getElementById("btn-unit-cm");
+    if (btnIn) {
+      btnIn.classList.toggle("active", unit === "in");
+      btnIn.setAttribute("aria-pressed", String(unit === "in"));
+    }
+    if (btnCm) {
+      btnCm.classList.toggle("active", unit === "cm");
+      btnCm.setAttribute("aria-pressed", String(unit === "cm"));
+    }
+    for (const el of document.querySelectorAll(".unit-label")) {
+      el.textContent = unit;
+    }
+
+    // Case source toggle (Supplier catalog vs Custom rigid case)
+    const btnCaseSup = document.getElementById("btn-case-supplier");
+    const btnCaseCust = document.getElementById("btn-case-custom");
+    if (btnCaseSup) {
+      btnCaseSup.classList.toggle("active", !isCustomCase);
+      btnCaseSup.setAttribute("aria-pressed", String(!isCustomCase));
+    }
+    if (btnCaseCust) {
+      btnCaseCust.classList.toggle("active", isCustomCase);
+      btnCaseCust.setAttribute("aria-pressed", String(isCustomCase));
+    }
+    const supPanel = document.getElementById("supplier-case-panel");
+    const custPanel = document.getElementById("custom-case-panel");
+    if (supPanel) supPanel.hidden = isCustomCase;
+    if (custPanel) custPanel.hidden = !isCustomCase;
+
+    // Example sub-mode pills
     document.getElementById("btn-mode-real")?.classList.toggle("active", bundle.scenarioMode === "real-records");
     document.getElementById("btn-mode-tabletop")?.classList.toggle("active", bundle.scenarioMode === "tabletop");
 
     const modeBanner = document.getElementById("scenario-banner");
     if (modeBanner) {
-      modeBanner.className = `scenario-banner ${bundle.scenarioMode === "real-records" ? "real" : "tabletop"}`;
-      modeBanner.textContent =
-        bundle.scenarioMode === "real-records"
-          ? "MODE: REAL PUBLISHED RECORDS — Orbus OCF specs + Historical Albany Capital Center / Lucky Leaf Expo 2023 manual. Unmeasured corridor widths remain Unknown."
-          : "MODE: TABLETOP SCENARIO (TEST GEOMETRY) — Clearly distinct from published venue manuals. Enter or clear individual measurements while preserving other unknowns.";
+      modeBanner.className = `scenario-banner ${bundle.scenarioMode === "tabletop" ? "tabletop" : "real"}`;
+      if (!isExample) {
+        modeBanner.textContent =
+          "CHECK MY DELIVERY — Enter your own rigid case and route measurements (or verify a supplier). Blank spans remain unknown until measured.";
+      } else {
+        modeBanner.textContent =
+          bundle.scenarioMode === "real-records"
+            ? "EXAMPLE MODE · HISTORICAL PUBLISHED RECORDS — Orbus OCF specs + Historical Albany Capital Center / Lucky Leaf Expo 2023 manual (distinct from your delivery)."
+            : "EXAMPLE MODE · TABLETOP SCENARIO (SYNTHETIC SCENE) — Camera-free test geometry (distinct from your delivery and published venue docs).";
+      }
     }
 
-    // Populate case dropdown (keeping options fresh after peer fetches)
+    // Populate case dropdown in active unit
     const caseSel = document.getElementById("case-select");
     if (caseSel) {
       const currentVal = bundle.activeCaseId;
@@ -994,12 +1193,30 @@ class PlannerUI {
       } else {
         caseSel.innerHTML = bundle.cases
           .map((c) => {
-            const dims = `${c.lengthIn ?? "?"}"×${c.widthIn ?? "?"}"×${c.heightIn ?? "?"}"`;
+            const dims = `${formatLengthInUnit(c.lengthIn, unit)} × ${formatLengthInUnit(c.widthIn, unit)} × ${formatLengthInUnit(c.heightIn, unit)}`;
             return `<option value="${c.id}" ${c.id === currentVal ? "selected" : ""}>${c.name} (${dims})</option>`;
           })
           .join("");
       }
     }
+
+    // Sync custom case inputs without clobbering focused field
+    const syncCustomText = (id, val) => {
+      const el = document.getElementById(id);
+      if (el && document.activeElement !== el) {
+        el.value = val ?? "";
+      }
+    };
+    const syncNumDisp = (id, inVal, rawKey) => {
+      const el = document.getElementById(id);
+      if (el && document.activeElement !== el) {
+        el.value = formatInputValue(inVal, bundle.rawInputs?.[rawKey], unit);
+      }
+    };
+    syncCustomText("inp-case-name", bundle.customCase?.name || "My Custom Rigid Case");
+    syncNumDisp("inp-case-length", bundle.customCase?.lengthIn, "customLength");
+    syncNumDisp("inp-case-width", bundle.customCase?.widthIn, "customWidth");
+    syncNumDisp("inp-case-height", bundle.customCase?.heightIn, "customHeight");
 
     const venueSel = document.getElementById("venue-select");
     if (venueSel) {
@@ -1023,8 +1240,8 @@ class PlannerUI {
     if (supStatusEl) {
       supStatusEl.textContent =
         bundle.supplierPeer.mode === "external-link"
-          ? `Active supplier peer (external contract): ${bundle.supplierPeer.url} — ${bundle.peerStatus.supplierMode}`
-          : `Active supplier peer: Default Orbus OCF Adapter (${bundle.supplierPeer.url})`;
+          ? `External supplier peer: ${bundle.supplierPeer.url} — ${bundle.peerStatus.supplierMode}`
+          : `Active supplier peer: Orbus OCF Adapter (${bundle.peerStatus.supplierMode})`;
     }
 
     const infBanner = document.getElementById("inference-mode-banner");
@@ -1035,19 +1252,19 @@ class PlannerUI {
     const orientSel = document.getElementById("orientation-select");
     if (orientSel) orientSel.value = bundle.orientation;
 
-    // Sync inputs without clobbering focused empty edits
-    const syncNum = (id, val) => {
+    // Sync route inputs without clobbering focused empty edits
+    const syncRawNum = (id, val) => {
       const el = document.getElementById(id);
       if (el && document.activeElement !== el) {
         el.value = val == null ? "" : String(val);
       }
     };
-    syncNum("inp-w1", bundle.corridor.approachWidthIn);
-    syncNum("inp-w2", bundle.corridor.afterWidthIn);
-    syncNum("inp-door-w", bundle.doorway.widthIn);
-    syncNum("inp-door-h", bundle.doorway.heightIn);
-    syncNum("tol-side", bundle.tolerances.sideClearanceIn);
-    syncNum("tol-top", bundle.tolerances.topClearanceIn);
+    syncNumDisp("inp-w1", bundle.corridor.approachWidthIn, "approachWidthIn");
+    syncNumDisp("inp-w2", bundle.corridor.afterWidthIn, "afterWidthIn");
+    syncNumDisp("inp-door-w", bundle.doorway.widthIn, "doorWidthIn");
+    syncNumDisp("inp-door-h", bundle.doorway.heightIn, "doorHeightIn");
+    syncRawNum("tol-side", bundle.tolerances.sideClearanceIn);
+    syncRawNum("tol-top", bundle.tolerances.topClearanceIn);
 
     // Separate Result Cards: Doorway vs Complete Modeled Turn
     const ev = bundle.evaluation;
@@ -1096,9 +1313,15 @@ class PlannerUI {
       const dExp = document.getElementById("decision-explanation-turn");
       if (dExp) dExp.textContent = dec.explanation || "";
       const dNext = document.getElementById("decision-next-action-turn");
-      if (dNext) dNext.textContent = dec.nextAction ? `Next action: ${dec.nextAction}` : "";
+      if (dNext) dNext.textContent = dec.nextAction || "Review measurement status below.";
       const dScope = document.getElementById("decision-scope-turn");
       if (dScope) dScope.textContent = `${dec.uncertaintyLabel} ${dec.scopeNote}`;
+    }
+
+    // Highlight matching controlling span field on left input form
+    const controllingField = ev.measurementGuidance?.primaryField || null;
+    for (const el of document.querySelectorAll(".measure-field[data-span]")) {
+      el.classList.toggle("is-controlling", el.getAttribute("data-span") === controllingField);
     }
 
     // Swept verification badge
@@ -1114,11 +1337,21 @@ class PlannerUI {
       }
     }
 
-    // Enable/disable replay controls
+    // Enable/disable replay controls + label borderline preview honestly
     const hasPath = !!ev.path?.found;
     for (const id of ["btn-play", "btn-reset-replay", "replay-scrubber"]) {
       const el = document.getElementById(id);
       if (el) el.disabled = !hasPath;
+    }
+    const playBtn = document.getElementById("btn-play");
+    if (playBtn && !this.isPlaying) {
+      playBtn.textContent = this.getReplayIdleLabel(bundle);
+    }
+    const estPill = document.getElementById("replay-estimate-pill");
+    if (estPill) {
+      const isEstimateOnly =
+        hasPath && (dec?.code === "REMEASURE" || dec?.code === "FIT_UNSPECIFIED_UNCERTAINTY");
+      estPill.hidden = !isEstimateOnly;
     }
 
     // Stated Assumptions panel
@@ -1143,13 +1376,26 @@ class PlannerUI {
         if (guideHeadline) guideHeadline.textContent = g.headline;
         if (guideWhy) guideWhy.textContent = g.whyItMatters || "";
         if (guideRow && guideLabel && g.primaryField) {
+          const friendlyField = {
+            approachWidthIn: "Hallway before the turn [H1]",
+            afterWidthIn: "Hallway after the turn [H2]",
+            doorWidthIn: "Doorway clear width [D-W]",
+            doorHeightIn: "Doorway clear height [D-H]",
+          }[g.primaryField] || g.primaryLabel;
           guideRow.hidden = !g.endpoints;
-          guideLabel.textContent = `Enter ${g.primaryLabel} (in):`;
+          guideLabel.textContent = `Enter ${friendlyField} (${unit}):`;
           const guidedInp = document.getElementById("guided-input");
           if (guidedInp) {
-            guidedInp.placeholder = g.thresholdIn != null ? String(g.thresholdIn) : "Enter inches";
+            guidedInp.placeholder =
+              g.thresholdIn != null
+                ? unit === "cm"
+                  ? String(Number(inchesToCm(g.thresholdIn).toFixed(2)))
+                  : String(g.thresholdIn)
+                : `Enter ${unit}`;
           }
         }
+        const exBtn = document.getElementById("btn-open-example-ar");
+        if (exBtn) exBtn.hidden = !isExample;
       } else if (!bundle.peerStatus.supplierConsented || !bundle.peerStatus.venueConsented) {
         guideBox.hidden = false;
         guideBox.className = "measure-box info";
@@ -1170,41 +1416,48 @@ class PlannerUI {
     if (provBody) {
       const c = bundle.activeCase;
       const fmtCaseVal = () => {
-        if (!bundle.peerStatus.supplierConsented) return "UNRESOLVED (Peer Denied / Awaiting Consent)";
+        if (!bundle.peerStatus.supplierConsented && !isCustomCase) return "UNRESOLVED (Peer Denied / Awaiting Consent)";
         if (!c) return "UNRESOLVED (No active case)";
-        const dims = `${c.lengthIn ?? "OMITTED"}" × ${c.widthIn ?? "OMITTED"}" × ${c.heightIn ?? "OMITTED"}"`;
-        return `${dims} (${c.name})`;
+        const dims = `${formatLengthInUnit(c.lengthIn, unit, bundle.rawInputs?.customLength?.unit === unit ? bundle.rawInputs.customLength.num : null)} × ${formatLengthInUnit(c.widthIn, unit, bundle.rawInputs?.customWidth?.unit === unit ? bundle.rawInputs.customWidth.num : null)} × ${formatLengthInUnit(c.heightIn, unit, bundle.rawInputs?.customHeight?.unit === unit ? bundle.rawInputs.customHeight.num : null)}`;
+        return `${dims} (${c.name})${c.isCustom ? " [User-provided]" : ""}`;
       };
       const rows = [
         {
           fact: "Shipping Case Dimensions",
           value: fmtCaseVal(),
-          source: bundle.peerStatus.supplierPublisher,
+          source: c?.isCustom ? "User-provided custom case" : bundle.peerStatus.supplierPublisher,
           detail: bundle.provenance.caseDims,
         },
         {
-          fact: "Documented Doorway (Level 2 Hall)",
+          fact: "Doorway Clear Span (D-W × D-H)",
           value: bundle.peerStatus.venueConsented
-            ? `${formatInches(bundle.doorway.widthIn)} × ${formatInches(bundle.doorway.heightIn)}`
+            ? `${formatLengthInUnit(bundle.doorway.widthIn, unit, bundle.rawInputs?.doorWidthIn?.unit === unit ? bundle.rawInputs.doorWidthIn.num : null)} × ${formatLengthInUnit(bundle.doorway.heightIn, unit, bundle.rawInputs?.doorHeightIn?.unit === unit ? bundle.rawInputs.doorHeightIn.num : null)}`
             : "UNRESOLVED (Peer Denied)",
-          source: bundle.peerStatus.venuePublisher,
+          source: !isExample ? "User-provided delivery input" : bundle.peerStatus.venuePublisher,
           detail: bundle.provenance.doorway,
         },
         {
-          fact: "Service / Approach Corridor Width (W1)",
-          value: formatInches(bundle.corridor.approachWidthIn),
+          fact: "Hallway Before the Turn (H1)",
+          value: formatLengthInUnit(
+            bundle.corridor.approachWidthIn,
+            unit,
+            bundle.rawInputs?.approachWidthIn?.unit === unit ? bundle.rawInputs.approachWidthIn.num : null
+          ),
           source:
             bundle.corridor.approachWidthIn == null
-              ? "Missing from selected venue record"
-              : bundle.observationMeta?.approachWidthIn?.sourceLabel || "Coordinator Observation",
+              ? isExample || bundle.peerStatus.venueMode === "cognizant-peer-verified"
+                ? "Missing from selected venue record"
+                : "Missing / Unknown"
+              : bundle.observationMeta?.approachWidthIn?.sourceLabel ||
+                (!isExample ? "User-provided measurement" : "Coordinator Observation"),
           detail: bundle.provenance.approachWidthIn,
         },
         {
-          fact: "Post-Doorway / Turning Corridor Width (W2)",
+          fact: "Hallway After the Turn (H2)",
           value:
             bundle.corridor.afterWidthIn == null
               ? "NOT OBSERVED (Unknown)"
-              : `${formatInches(bundle.corridor.afterWidthIn)}${bundle.observationMeta?.afterWidthIn?.uncertaintyIn ? ` (±${bundle.observationMeta.afterWidthIn.uncertaintyIn.toFixed(2)}")` : ""}`,
+              : `${formatLengthInUnit(bundle.corridor.afterWidthIn, unit, bundle.rawInputs?.afterWidthIn?.unit === unit ? bundle.rawInputs.afterWidthIn.num : null)}${bundle.observationMeta?.afterWidthIn?.uncertaintyIn ? ` (±${bundle.observationMeta.afterWidthIn.uncertaintyIn.toFixed(2)}")` : ""}`,
           source:
             bundle.corridor.afterWidthIn == null
               ? "Not observed (Required line only)"

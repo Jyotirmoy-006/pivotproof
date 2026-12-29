@@ -82,6 +82,7 @@ function scaffold(outDir, network, extra = []) {
 
 test("T06 venue measurement request lists missing W1/W2, provenance, endpoints, and minimum clearance", () => {
   RoutePlannerApp.page.resetState();
+  RoutePlannerApp.page.loadPreset("real-records");
   const bundle = RoutePlannerApp.getEvaluationBundle();
   const request = buildMeasurementRequest(bundle);
 
@@ -114,14 +115,14 @@ test("T06 measurement request turns an ambiguous observed span into a Remeasure 
     uncertaintyIn: 0.29,
   });
   const bundle = RoutePlannerApp.getEvaluationBundle();
-  assert.equal(bundle.decision.headline, "Remeasure this span");
+  assert.equal(bundle.decision.headline, "Measure this width again");
 
   const request = buildMeasurementRequest(bundle);
   assert.ok(request.remeasure);
   assert.equal(request.remeasure.requiredMinimumIn, 46.94);
   assert.match(request.remeasure.interval.text, /46\.73/);
   assert.match(request.remeasure.interval.text, /47\.31/);
-  assert.match(request.text, /"Remeasure this span"/);
+  assert.match(request.text, /"Measure this width again"/);
   assert.match(request.text, /Observed: 47\.02/);
   assert.match(request.text, /Minimum clearance needed: >= 46\.94/);
 });
@@ -234,6 +235,7 @@ test("T06 restored sessions require fresh peer verification and the irreversible
 
 test("T06 switching venue identity clears the previous venue's measured width and doorway", () => {
   RoutePlannerApp.page.resetState();
+  RoutePlannerApp.page.loadPreset("real-records");
   RoutePlannerApp.page.updateMeasurement({
     approachWidthIn: 47.25,
     sourceKind: "coordinator-manual-in",
