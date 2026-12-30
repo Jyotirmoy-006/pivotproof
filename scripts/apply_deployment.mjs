@@ -88,7 +88,9 @@ export async function copyServiceTree(srcRoot, outRoot) {
   await mkdir(outRoot, { recursive: true });
   for (const rel of [
     "planner",
-    "publishers",
+    "publishers/orbus-case-adapter",
+    "publishers/acc-venue-adapter",
+    "publishers/pelican-crate-hub",
     "router",
     "templates",
     "scripts/build_network.mjs",
@@ -293,6 +295,29 @@ export async function applyDeployment({
       let bt = await readFile(bp, "utf8");
       bt = bt.replace(/static CALLERS\s*=\s*\[[^\]]*\];/, `static CALLERS = [${JSON.stringify(plannerOrigin)}];`);
       await writeFile(bp, bt, "utf8");
+    }
+    const idxPath = path.join(v.targetDir, "index.html");
+    const idxStat = await stat(idxPath).catch(() => null);
+    if (idxStat) {
+      let html = await readFile(idxPath, "utf8");
+      html = html.replace(
+        /<div class="badge">TEAM-OPERATED VENUE ADAPTER[^<]*<\/div>/,
+        `<div class="badge">TEAM-OPERATED VENUE ADAPTER · ${new URL(v.origin).host}</div>`
+      );
+      await writeFile(idxPath, html, "utf8");
+    }
+    const specsPath = path.join(v.targetDir, "venue-specs.json");
+    const specsStat = await stat(specsPath).catch(() => null);
+    if (specsStat) {
+      const specs = JSON.parse(await readFile(specsPath, "utf8"));
+      if (specs.recordType === "synthetic-template-example" && Array.isArray(specs.sources)) {
+        for (const src of specs.sources) {
+          if (typeof src.url === "string" && src.url.endsWith("/venue-specs.json")) {
+            src.url = `${v.origin}/venue-specs.json`;
+          }
+        }
+        await writeFile(specsPath, JSON.stringify(specs, null, 2) + "\n", "utf8");
+      }
     }
   }
 

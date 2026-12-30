@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "harbor_venue_adapter",
+      "front_man": "harbor_venue_adapter_specialist",
+      "aliases": [
+        "harbor_venue_adapter",
+        "harbor_venue_adapter_specialist"
+      ],
+      "url": "harbor_venue_adapter"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "brand": "Harbor Expo Center (Synthetic Example) Venue Adapter (synthetic-template-example)",
+  "networks": [
+    {
+      "name": "harbor_venue_adapter",
+      "front_man": "harbor_venue_adapter_specialist",
+      "hocon": "./harbor_venue_adapter.network.json",
+      "description": "Team-operated synthetic venue adapter for Harbor Expo Center (Synthetic Example). NOT a real venue record; doorway (100 in x 86 in) and hallway widths (50 in and 52 in) are synthetic test fixtures.",
+      "tags": [
+        "agentified-website",
+        "team-operated-adapter",
+        "venue-adapter-template"
+      ],
+      "sample_queries": [
+        "What doorway and corridor dimensions are published for Harbor Expo Center (Synthetic Example)?",
+        "Which receiving-route dimensions are missing for Harbor Expo Center (Synthetic Example)?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "http://127.0.0.1:8089/v1",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Publishes Harbor Expo Center (Synthetic Example) route facts through bridge/bridge-actions.js to allowed callers."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "harbor_venue_adapter",
+    "front_man": "harbor_venue_adapter_specialist",
+    "available": false,
+    "reason": "Static Cognizant Open Agentic Web venue adapter bundle."
+  },
+  "theme": {
+    "primary": "#0f766e"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "harbor_venue_adapter",
+        "front_man": "harbor_venue_adapter_specialist",
+        "aliases": [
+          "harbor_venue_adapter",
+          "harbor_venue_adapter_specialist"
+        ],
+        "url": "harbor_venue_adapter"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_venue_route_facts"
+    ]
+  }
+}

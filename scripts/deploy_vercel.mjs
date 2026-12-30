@@ -13,7 +13,7 @@
  */
 
 import { execFileSync, execSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +27,20 @@ const OUT_CFG_PATH = path.resolve(
   ROOT,
   outCfgIdx >= 0 ? process.argv[outCfgIdx + 1] : "deployment-config.vercel.json"
 );
+
+function vercelProjectNameForVenue(entry) {
+  const shortName = String(entry.network || "venue").split("_")[0];
+  return `pivotproof-${shortName}`.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+}
+
+async function readExistingAdditionalVenues() {
+  try {
+    const existing = JSON.parse(await readFile(OUT_CFG_PATH, "utf8"));
+    return Array.isArray(existing.additionalVenues) ? existing.additionalVenues : [];
+  } catch {
+    return [];
+  }
+}
 
 const STATIC_VERCEL_JSON = JSON.stringify(
   {
@@ -177,16 +191,30 @@ async function deployProject(projectName, sourceDir, isRouter = false, srcRootFo
 }
 
 async function main() {
-  console.log("=== PASS 1: Provision/deploy 5 Vercel Hobby projects to lock exact HTTPS origins ===");
+  const configuredAdditionalVenues = await readExistingAdditionalVenues();
+  console.log("=== PASS 1: Provision/deploy PivotProof Vercel Hobby projects to lock exact HTTPS origins ===");
   const routerOrigin = await deployProject("pivotproof-router", null, true, ROOT);
   const orbusOrigin = await deployProject("pivotproof-orbus", path.join(ROOT, "publishers", "orbus-case-adapter"));
   const accOrigin = await deployProject("pivotproof-acc", path.join(ROOT, "publishers", "acc-venue-adapter"));
   const pelicanOrigin = await deployProject("pivotproof-pelican", path.join(ROOT, "publishers", "pelican-crate-hub"));
+  const additionalVenueEntries = [];
+  for (const venue of configuredAdditionalVenues) {
+    if (!venue.folder) continue;
+    const projectName = vercelProjectNameForVenue(venue);
+    const origin = await deployProject(projectName, path.resolve(ROOT, venue.folder));
+    additionalVenueEntries.push({
+      network: venue.network,
+      origin,
+      frontMan: venue.frontMan || `${venue.network}_specialist`,
+      label: venue.label,
+      folder: venue.folder,
+    });
+  }
   const plannerOrigin = await deployProject("pivotproof-planner", path.join(ROOT, "planner"));
 
   const vercelCfg = {
     profile: "vercel-production",
-    description: "Live Vercel Hobby HTTPS origins for all five PivotProof services.",
+    description: "Live Vercel Hobby HTTPS origins for PivotProof services and registered venue adapters.",
     cors: {
       publicArtifactsOrigin: "*",
       routerAllowOrigin: "*",
@@ -232,6 +260,7 @@ async function main() {
         model: "pivotproof/deterministic-route-router-v1",
       },
     },
+    ...(additionalVenueEntries.length ? { additionalVenues: additionalVenueEntries } : {}),
   };
 
   await writeFile(OUT_CFG_PATH, JSON.stringify(vercelCfg, null, 2) + "\n", "utf8");
@@ -249,11 +278,17 @@ async function main() {
     console.log("Audit result:", JSON.stringify({ ok: buildRes.ok, loopbackFindings: buildRes.loopbackFindings }));
 
     console.log("=== PASS 2: Redeploy cross-linked zero-loopback HTTPS bundles ===");
+    const additionalOrigins = {};
+    for (const venue of additionalVenueEntries) {
+      const projectName = vercelProjectNameForVenue(venue);
+      additionalOrigins[venue.network] = await deployProject(projectName, path.resolve(builtRoot, venue.folder));
+    }
     const finalOrigins = {
       router: await deployProject("pivotproof-router", null, true, builtRoot),
       orbus: await deployProject("pivotproof-orbus", path.join(builtRoot, "publishers", "orbus-case-adapter")),
       acc: await deployProject("pivotproof-acc", path.join(builtRoot, "publishers", "acc-venue-adapter")),
       pelican: await deployProject("pivotproof-pelican", path.join(builtRoot, "publishers", "pelican-crate-hub")),
+      ...additionalOrigins,
       planner: await deployProject("pivotproof-planner", path.join(builtRoot, "planner")),
     };
     console.log("FINAL_VERCEL_ORIGINS=" + JSON.stringify(finalOrigins, null, 2));

@@ -1,6 +1,6 @@
 {
   "profile": "vercel-production",
-  "description": "Live Vercel Hobby HTTPS origins for all five PivotProof services.",
+  "description": "Live Vercel Hobby HTTPS origins for PivotProof services and registered venue adapters.",
   "cors": {
     "publicArtifactsOrigin": "*",
     "routerAllowOrigin": "*"
@@ -45,5 +45,14 @@
       "v1Path": "/v1",
       "model": "pivotproof/deterministic-route-router-v1"
     }
-  }
+  },
+  "additionalVenues": [
+    {
+      "network": "harbor_venue_adapter",
+      "origin": "https://pivotproof-harbor.vercel.app",
+      "frontMan": "harbor_venue_adapter_specialist",
+      "label": "Harbor Expo Center (Synthetic Example)",
+      "folder": "publishers/harbor-venue-adapter"
+    }
+  ]
 }

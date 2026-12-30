@@ -1,0 +1,53 @@
+{
+  "contract": "pivotproof-venue-adapter/v1",
+  "publisherNetwork": "harbor_venue_adapter",
+  "adapterNotice": "Team-operated synthetic venue adapter for Harbor Expo Center (Synthetic Example). NOT a real physical venue record; doorway (100 in × 86 in) and hallway widths (50 in and 52 in) are synthetic test fixtures.",
+  "historical": false,
+  "recordType": "synthetic-template-example",
+  "historicalLabel": "SYNTHETIC EXAMPLE — Fictional template venue (not a real venue record)",
+  "retrievedDate": "2026-12-30",
+  "sources": [
+    {
+      "title": "PivotProof Synthetic Second-Venue Template Specification (Harbor Expo Center fixture, not a real venue)",
+      "url": "https://pivotproof-harbor.vercel.app/venue-specs.json",
+      "date": "2026-12-30",
+      "historical": false
+    }
+  ],
+  "venue": {
+    "name": "Harbor Expo Center (Synthetic Example)",
+    "doorway": {
+      "label": "Synthetic receiving doorway (test fixture)",
+      "widthIn": 100,
+      "heightIn": 86
+    },
+    "freightElevator": {
+      "cabWidthIn": null,
+      "cabDepthIn": null,
+      "doorWidthIn": null,
+      "doorHeightIn": null,
+      "capacityLbs": null
+    },
+    "corridor": {
+      "approachWidthIn": 50,
+      "afterWidthIn": 52,
+      "ceilingHeightIn": null
+    }
+  },
+  "missingDimensions": [
+    {
+      "key": "ceilingHeightIn",
+      "label": "Service corridor ceiling height",
+      "reason": "Intentionally left unpublished (null) in this synthetic venue example."
+    },
+    {
+      "key": "elevatorLandingDepthIn",
+      "label": "Freight elevator lobby / landing depth",
+      "reason": "Intentionally left unpublished (null) in this synthetic venue example; must NOT be inferred."
+    }
+  ],
+  "nonClaims": [
+    "Harbor Expo Center is a synthetic template fixture, not a real physical venue or historical delivery record.",
+    "Does NOT infer any null elevator, landing, or ceiling dimension."
+  ]
+}
